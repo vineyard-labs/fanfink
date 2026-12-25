@@ -1,11 +1,13 @@
 import { CssData, ModulePlugin, ModulePluginProps } from '../../document';
 import { CodeEditor } from '../../ui/components/code-editor';
+import { useI18n } from '../../i18n';
 
 export type SharedStylesData = {
     contents: string;
 };
 
 function SharedStylesEditor({ data, onChange }: ModulePluginProps<SharedStylesData>) {
+    const { t } = useI18n();
     return (
         <div className="plugin-plain-text-editor">
             <CodeEditor
@@ -14,8 +16,7 @@ function SharedStylesEditor({ data, onChange }: ModulePluginProps<SharedStylesDa
                 language="css"
                 footer={
                     <div className="i-footer">
-                        CSS here, and CSS connected to this node, goes to every chapter it’s
-                        connected to. New chapters are connected automatically.
+                        {t('sharedStyles.footer')}
                     </div>
                 }
             />

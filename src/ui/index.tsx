@@ -31,6 +31,8 @@ import { StartupError } from './startup-error';
 import { StatusBar } from './status-bar';
 import { TitleBar, TitleBarTab } from './title-bar';
 import { WorksList } from './works-list';
+import { useI18n } from '../i18n';
+import { localizeVersionError } from '../storage/versions/localize-error';
 import { fetchRemoteText } from '../offline/network';
 
 let lastEo3Init = 0;
@@ -72,10 +74,18 @@ export default function ApplicationFrame({
     const [virtualOpenDoc, setVirtualOpenDoc] = useState<Document | null>(null);
     const [currentTab, setCurrentTab] = useState<string | null>(null);
 
+    const currentExampleRef = useRef<{
+        id: string;
+        doc: Document | null;
+        locale: string;
+        request: number;
+    } | null>(null);
+
     const [openFromUrl, setOpenFromUrl] = useState<string | null>(null);
 
     const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth > 1400);
     const view = useEditorView();
+    const { t, locale } = useI18n();
     const compact = useCompact();
     // On phones the sidebar and editor take turns in the content pane, so a window that shrinks
     // to that size goes back to the editor.
@@ -123,24 +133,91 @@ export default function ApplicationFrame({
         if (!id) throw new Error('could not realize virtual document because it has no id');
         // SaveController has committed the draft before calling this.
         tabMountKeys.set(id, virtualMountKey.current ?? id);
-        if (virtualOpenDoc === doc) setVirtualOpenDoc(null);
+        if (virtualOpenDoc === doc) {
+            currentExampleRef.current = null;
+            setVirtualOpenDoc(null);
+        }
         openDocument(id);
         setCurrentTab(id);
     };
 
     const openInitialExample = (id: string) => {
-        getExampleDocument(id)
-            .then(async (doc) => {
+        const example = {
+            id,
+            doc: null as Document | null,
+            locale,
+            request: 0,
+        };
+
+        currentExampleRef.current = example;
+
+        getExampleDocument(id, locale)
+            .then((doc) => {
+                if (currentExampleRef.current !== example) return;
+
+                example.doc = doc;
                 setVirtualOpenDoc(doc);
             })
             .catch((err) => {
+                if (currentExampleRef.current !== example) return;
+
                 console.error('error loading example ' + id, err);
                 setError(err);
             })
             .finally(() => {
-                setLoading(false);
+                if (currentExampleRef.current === example) {
+                    setLoading(false);
+                }
             });
     };
+
+    useEffect(() => {
+        const example = currentExampleRef.current;
+
+        if (!example || !virtualOpenDoc || example.doc !== virtualOpenDoc) {
+            return;
+        }
+
+        // Stop automatic language switching after the user edits the example.
+        if (virtualOpenDoc.history.length > 1) {
+            currentExampleRef.current = null;
+            return;
+        }
+
+        if (example.locale === locale) return;
+
+        example.locale = locale;
+        const request = ++example.request;
+
+        getExampleDocument(example.id, locale)
+            .then((doc) => {
+                if (
+                    currentExampleRef.current !== example ||
+                    example.request !== request ||
+                    example.doc !== virtualOpenDoc
+                ) {
+                    return;
+                }
+
+                // The user may have edited the document while it was loading.
+                if (virtualOpenDoc.history.length > 1) {
+                    currentExampleRef.current = null;
+                    return;
+                }
+
+                // Preserve the virtual document ID.
+                const virtualId = virtualIds.get(virtualOpenDoc);
+                if (virtualId) virtualIds.set(doc, virtualId);
+
+                example.doc = doc;
+                setVirtualOpenDoc(doc);
+            })
+            .catch((err) => {
+                if (currentExampleRef.current === example && example.request === request) {
+                    console.error('error switching example language', err);
+                }
+            });
+    }, [virtualOpenDoc, locale]);
 
     const loadOpenFromUrl = () => {
         const search = new URLSearchParams(location.search);
@@ -152,6 +229,7 @@ export default function ApplicationFrame({
         setOpenFromUrl(null);
     };
     const onOpenFromUrl = (doc: Document) => {
+        currentExampleRef.current = null;
         setVirtualOpenDoc(doc);
         setCurrentTab(null);
     };
@@ -249,6 +327,7 @@ export default function ApplicationFrame({
         setOpenDocs((current) => current.map((id) => (id === oldId ? newId : id)));
         setCurrentTab((current) => (current === oldId ? newId : current));
     };
+
     const [, setRenderTrigger] = useState(0);
 
     const tabRenderOrder = useMemo<string[]>(() => [], []);
@@ -275,12 +354,9 @@ export default function ApplicationFrame({
             await state?.flush();
             closeDocument(state?.workId() ?? id, id);
         } catch (error) {
-            await showAlert(
-                `The tab stays open because its latest edits could not be saved. Retry saving or download the work.\n${String(
-                    error
-                )}`,
-                { title: 'Couldn’t close this work safely' }
-            );
+            await showAlert(t('tabs.close.error.retryOrDownload', { error: String(error) }), {
+                title: t('tabs.close.error.title'),
+            });
         }
     };
 
@@ -294,6 +370,7 @@ export default function ApplicationFrame({
     // MARK - tab actions
 
     const load = (doc: Document) => {
+        currentExampleRef.current = null;
         setVirtualOpenDoc(doc);
         setCurrentTab(null);
         closeSidebarIfCompact();
@@ -312,13 +389,13 @@ export default function ApplicationFrame({
             await state?.flush();
             await storage.removeOpenDocument(state?.workId() ?? id);
         } catch (error) {
-            await showAlert(
-                `The tab stays open because its latest edits could not be saved. Download the work or retry saving.\n${String(
-                    error
-                )}`,
-                { title: 'Couldn’t close this work safely' }
-            );
+            await showAlert(t('tabs.close.error.virtual', { error: String(error) }), {
+                title: t('tabs.close.error.title'),
+            });
             return;
+        }
+        if (currentExampleRef.current?.doc === closing) {
+            currentExampleRef.current = null;
         }
         setVirtualOpenDoc((current) => (current === closing ? null : current));
         // A successful flush can realize a virtual work while this close awaits it.
@@ -339,7 +416,7 @@ export default function ApplicationFrame({
         id,
         title:
             (id ? tabStates.get(id) : tabStates.get(virtualIds.get(virtualOpenDoc!)!))?.title ||
-            'Untitled',
+            t('tabs.untitled'),
         active: currentTab === id,
         open: () => {
             setCurrentTab(id);
@@ -394,7 +471,7 @@ export default function ApplicationFrame({
     if (loading) {
         return (
             <div role="application" className="application-frame is-loading">
-                Loading
+                {t('app.loading')}
             </div>
         );
     }
@@ -413,7 +490,7 @@ export default function ApplicationFrame({
                     onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
                     tabs={tabs}
                     onNew={newFile}
-                    onImportFile={() => pickWorkFile(load)}
+                    onImportFile={() => pickWorkFile(load, t)}
                     onDownload={() => save()}
                     view={view}
                     work={tabState}
@@ -445,14 +522,24 @@ export default function ApplicationFrame({
                                 />
                             }
                             onNew={newFile}
-                            onImportFile={() => pickWorkFile(load)}
-                            onLoad={load}
+                            onImportFile={() => pickWorkFile(load, t)}
+                            onLoad={(doc, id) => {
+                                currentExampleRef.current = {
+                                    id,
+                                    doc,
+                                    locale,
+                                    request: 0,
+                                };
+                                setVirtualOpenDoc(doc);
+                                setCurrentTab(null);
+                                closeSidebarIfCompact();
+                            }}
                             fileActions={
                                 <>
                                     <LoadButton
                                         className="uikit-action"
                                         onLoad={load}
-                                        label="Import a file"
+                                        label={t('sidebar.importFileButton')}
                                     />
                                     <button
                                         type="button"
@@ -460,7 +547,7 @@ export default function ApplicationFrame({
                                         disabled={!tabState}
                                         onClick={() => save()}
                                     >
-                                        Download work file
+                                        {t('sidebar.downloadWorkFile')}
                                     </button>
                                 </>
                             }
@@ -470,12 +557,14 @@ export default function ApplicationFrame({
                             }
                             onImported={(ids) => {
                                 setOpenDocs((current) => [...new Set([...current, ...ids])]);
+                                if (ids.length) currentExampleRef.current = null;
                                 if (ids.length) setCurrentTab(ids[ids.length - 1]);
                                 closeSidebarIfCompact();
                             }}
                         />
                     }
                     sidebarOpen={sidebarOpen}
+                    sidebarLabel={t('sidebar.landmark')}
                     contents={
                         <>
                             {(tabRenderOrder as (string | null)[])
@@ -542,10 +631,17 @@ function OpenFromUrl({
         }
     }, [url]);
 
+    const { t } = useI18n();
+
     const open = () => {
         return fetchRemoteText(url, 'Opening this document').then((source) => {
-            onOpen(deserialize(source));
-            onComplete();
+            try {
+                onOpen(deserialize(source));
+                onComplete();
+            } catch (err) {
+                const localizedError = localizeVersionError(err, t);
+                throw new Error(localizedError ?? String(err));
+            }
         });
     };
 
@@ -554,13 +650,13 @@ function OpenFromUrl({
         contents = (
             <div className="i-dialog-contents i-valid-url">
                 <h1 className="i-title">
-                    Do you want to open this document from {parsedUrl.hostname}?
+                    {t('openUrl.confirm', { hostname: parsedUrl.hostname })}
                 </h1>
                 <div className="i-url">{parsedUrl.href}</div>
                 <div className="i-actions">
-                    <Button run={onComplete}>cancel</Button>
+                    <Button run={onComplete}>{t('common.cancel')}</Button>
                     <Button primary run={open}>
-                        open
+                        {t('common.open')}
                     </Button>
                 </div>
             </div>
@@ -568,11 +664,11 @@ function OpenFromUrl({
     } else {
         contents = (
             <div className="i-dialog-contents i-invalid-url">
-                <h1 className="i-title">Open URL</h1>
-                <div className="i-description">The provided URL is invalid.</div>
+                <h1 className="i-title">{t('openUrl.title')}</h1>
+                <div className="i-description">{t('openUrl.invalid')}</div>
                 <div className="i-url">{url}</div>
                 <div className="i-actions">
-                    <Button run={onComplete}>ok</Button>
+                    <Button run={onComplete}>{t('common.ok')}</Button>
                 </div>
             </div>
         );
@@ -639,7 +735,7 @@ class ContentSplit extends PureComponent<ContentSplit.Props> {
             >
                 <aside
                     id={WORKS_SIDEBAR_ID}
-                    aria-label="Works and settings"
+                    aria-label={this.props.sidebarLabel}
                     className={'i-sidebar' + (this.props.sidebarOpen ? ' is-open' : '')}
                 >
                     {this.sidebarWasEverOpen ? this.props.sidebar : null}
@@ -654,6 +750,7 @@ namespace ContentSplit {
     export interface Props {
         sidebar: React.ReactNode;
         sidebarOpen: boolean;
+        sidebarLabel: string;
         contents: React.ReactNode;
     }
 }
@@ -664,10 +761,11 @@ function useDocument(documentId?: string, virtual?: Document): [boolean, any, Do
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<any>(null);
     const [document, setDocument] = useState<Document | null>(null);
+
     useEffect(() => {
         // A tab's mount key changes when a different work opens, but not when its
         // live work is first saved or forked to a conflict copy. Keep its editor.
-        if (document) return;
+        if (document && (!virtual || document === virtual)) return;
         let cancelled = false;
         setLoading(true);
         void (async () => {
@@ -714,6 +812,9 @@ function ApplicationTab({
     isMemoryStorage: boolean;
 }) {
     const storage = useContext(StorageContext);
+    const { t } = useI18n();
+    const tRef = useRef(t);
+    tRef.current = t;
     const [loading, error, document] = useDocument(documentId, virtual);
 
     const tabNode = useRef<HTMLDivElement>(null);
@@ -745,6 +846,7 @@ function ApplicationTab({
             onState: setSaveState,
             onSaved: () => realizeRef.current?.(document),
             onCopy: (previousId, copyId) => onForkRef.current(previousId, copyId),
+            t: (key, values) => tRef.current(key, values),
         });
         setController(writer);
         controllerRef.current = writer;
@@ -815,7 +917,7 @@ function ApplicationTab({
                 <p>{error.toString()}</p>
                 {error.source ? (
                     <>
-                        <p>The source file is shown below</p>
+                        <p>{t('app.sourceFileBelow')}</p>
                         <pre>
                             {error.source.split('\n').map((line: string, i: number) => (
                                 <div className="i-line" key={i}>
@@ -869,7 +971,7 @@ function ApplicationTab({
                     <div className="i-loading">
                         <div className="i-loading-contents">
                             <div className="i-loading-icon" />
-                            <div className="i-loading-label">Loading</div>
+                            <div className="i-loading-label">{t('app.loading')}</div>
                         </div>
                     </div>
                 ) : null}
@@ -901,6 +1003,8 @@ function NoOpenDocument({
     onLoad(doc: Document): void;
     onOpenWorks(): void;
 }) {
+    const { t } = useI18n();
+
     return (
         <div className="application-no-open-document">
             <div className="i-contents">
@@ -909,15 +1013,15 @@ function NoOpenDocument({
                     alt=""
                     draggable={false}
                 />
-                <h2>No work open</h2>
-                <p>Start writing, import a work file, or return to your saved work.</p>
+                <h2>{t('titleBar.noWorkOpen')}</h2>
+                <p>{t('empty.description')}</p>
                 <div className="i-start-actions">
                     <button type="button" className="is-primary" onClick={onNew}>
-                        New work
+                        {t('sidebar.newWork')}
                     </button>
-                    <LoadButton onLoad={onLoad} label="Import a file" />
+                    <LoadButton onLoad={onLoad} label={t('sidebar.importFileButton')} />
                     <button type="button" onClick={onOpenWorks}>
-                        Open saved works
+                        {t('empty.openWorks')}
                     </button>
                 </div>
             </div>

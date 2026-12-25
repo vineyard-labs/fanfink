@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { LineIcon } from '../ui/components/icons';
+import { useI18n } from '../i18n';
 import { LayoutRootContext } from './layout-root-context';
 import './modal.css';
 
@@ -21,6 +22,7 @@ export function Modal({
     sheet?: boolean;
     children: ReactNode;
 }) {
+    const { t } = useI18n();
     const dialog = useRef<HTMLDialogElement>(null);
     useEffect(() => {
         const node = dialog.current;
@@ -49,7 +51,7 @@ export function Modal({
                             <button
                                 type="button"
                                 className="icon-button"
-                                aria-label="Close"
+                                aria-label={t('history.close')}
                                 onClick={onClose}
                             >
                                 <LineIcon name="close" />

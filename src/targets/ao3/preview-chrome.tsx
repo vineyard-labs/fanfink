@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import parse from 'html-react-parser';
 import { SiteTargetPreviewProps } from '../types';
 import { RenderConfig } from './config';
+import { useI18n } from '../../i18n';
 
 function ChromeGlyph({
     width,
@@ -27,24 +28,31 @@ function ChromeGlyph({
  * (Work Skin styles apply to it too), with a faint dashed underline to say it can be edited.
  */
 function PrefaceField({
-    label,
-    placeholder,
+    labelKey,
+    placeholderKey,
+    editTitleKey,
     value,
     maxLength,
     onChange,
 }: {
-    label: string;
-    placeholder: string;
+    labelKey: string;
+    placeholderKey: string;
+    editTitleKey: string;
     value: string;
     maxLength?: number;
     onChange: (value: string) => void;
 }) {
+    const { t } = useI18n();
+
+    const label = t(labelKey);
+    const placeholder = t(placeholderKey);
+
     return (
         <span className="eo3-preface-field" data-value={value || placeholder}>
             {/* A textarea, so a long title wraps as it does on the page. */}
             <textarea
                 aria-label={label}
-                title={`Edit the ${label.toLowerCase()}`}
+                title={t(editTitleKey)}
                 placeholder={placeholder}
                 value={value}
                 maxLength={maxLength}
@@ -70,6 +78,7 @@ export function Ao3PreviewHeader({
     part,
     chapterBody,
 }: SiteTargetPreviewProps<RenderConfig>) {
+    const { t } = useI18n();
     const html = exportOutput.get('html') ?? '';
     const parsedHtml = useMemo(() => parse(html), [html]);
 
@@ -166,8 +175,9 @@ export function Ao3PreviewHeader({
                                         <div className="preface group">
                                             <h2 className="title heading">
                                                 <PrefaceField
-                                                    label="Work title"
-                                                    placeholder="Fic Title"
+                                                    labelKey="ao3.preface.workTitle.label"
+                                                    placeholderKey="ao3.preface.workTitle.placeholder"
+                                                    editTitleKey="ao3.preface.workTitle.edit"
                                                     value={workTitle}
                                                     maxLength={140}
                                                     onChange={onWorkTitleChange}
@@ -176,8 +186,9 @@ export function Ao3PreviewHeader({
                                             <h3 className="byline heading">
                                                 <a rel="author">
                                                     <PrefaceField
-                                                        label="Author"
-                                                        placeholder="Author Name"
+                                                        labelKey="ao3.preface.author.label"
+                                                        placeholderKey="ao3.preface.author.placeholder"
+                                                        editTitleKey="ao3.preface.author.edit"
                                                         value={author}
                                                         onChange={onAuthorChange}
                                                     />
@@ -197,7 +208,7 @@ export function Ao3PreviewHeader({
                                                             className="eo3-chapter-menu"
                                                             role="button"
                                                             tabIndex={0}
-                                                            title="Go to another chapter"
+                                                            title={t('ao3.chapterMenu.title')}
                                                             aria-haspopup="menu"
                                                             aria-expanded={partMenu.open}
                                                             onClick={(e) =>
@@ -213,12 +224,15 @@ export function Ao3PreviewHeader({
                                                                 partMenu.show(e.currentTarget);
                                                             }}
                                                         >
-                                                            Chapter {part.index + 1}
+                                                            {t('ao3.chapter', {
+                                                                number: part.index + 1,
+                                                            })}
                                                         </a>
                                                         :{' '}
                                                         <PrefaceField
-                                                            label="Chapter title"
-                                                            placeholder="Chapter Title"
+                                                            labelKey="ao3.preface.chapterTitle.label"
+                                                            placeholderKey="ao3.preface.chapterTitle.placeholder"
+                                                            editTitleKey="ao3.preface.chapterTitle.edit"
                                                             value={part.title}
                                                             onChange={onPartTitleChange}
                                                         />

@@ -2,7 +2,7 @@
 import { createElement } from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HELP_TOPICS, linkHelpHtml, openHelp, renderHelpMarkdown } from '../../src/ui/help-content';
 import { HelpHost } from '../../src/ui/help';
 
@@ -10,12 +10,14 @@ import { HelpHost } from '../../src/ui/help';
 
 const REPO = 'https://github.com/example/eo3';
 
-async function settle() {
-    for (let i = 0; i < 20; i++) {
+/** Guides load on demand, so wait for the open one's heading instead of a fixed time. */
+async function guideShown(dialog: HTMLElement, heading: string) {
+    await vi.waitFor(async () => {
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 0));
         });
-    }
+        expect(dialog.querySelector('.help-markdown h1')?.textContent).toBe(heading);
+    }, 5000);
 }
 
 describe('Help guides', () => {
@@ -47,12 +49,29 @@ describe('Help guides', () => {
         expect(anchor.hasAttribute('target')).toBe(false);
     });
 
-    it('loads and renders every guide', async () => {
-        for (const topic of HELP_TOPICS) {
-            const markdown = await topic.load();
-            expect(markdown.length).toBeGreaterThan(100);
-            const html = await renderHelpMarkdown(markdown);
-            expect(html).toMatch(/<h1>/);
+    it('loads and renders every guide in English and Russian', async () => {
+        const russianTitles: Record<string, string> = {
+            'style-packs':
+                '\u{421}\u{442}\u{438}\u{43b}\u{438} \u{438} \u{43d}\u{430}\u{431}\u{43e}\u{440}\u{44b} \u{441}\u{442}\u{438}\u{43b}\u{435}\u{439}',
+            'group-settings':
+                '\u{41d}\u{430}\u{441}\u{442}\u{440}\u{43e}\u{439}\u{43a}\u{438} \u{431}\u{43b}\u{43e}\u{43a}\u{43e}\u{432}',
+            'inline-editing':
+                '\u{420}\u{435}\u{434}\u{430}\u{43a}\u{442}\u{438}\u{440}\u{43e}\u{432}\u{430}\u{43d}\u{438}\u{435} \u{431}\u{43b}\u{43e}\u{43a}\u{43e}\u{432} \u{43f}\u{440}\u{44f}\u{43c}\u{43e} \u{432} \u{433}\u{43b}\u{430}\u{432}\u{435}',
+        };
+
+        for (const locale of ['en', 'ru'] as const) {
+            for (const topic of HELP_TOPICS) {
+                const markdown = await topic.load(locale);
+
+                expect(markdown.length).toBeGreaterThan(100);
+
+                const html = await renderHelpMarkdown(markdown);
+                expect(html).toMatch(/<h1>/);
+
+                if (locale === 'ru') {
+                    expect(html).toContain(`<h1>${russianTitles[topic.id]}</h1>`);
+                }
+            }
         }
     });
 
@@ -65,12 +84,9 @@ describe('Help guides', () => {
         expect(dialog.open).toBe(false);
 
         act(() => openHelp('inline-editing'));
-        await settle();
+        await guideShown(dialog, 'Edit blocks in the chapter');
         expect(dialog.open).toBe(true);
         expect(dialog.querySelector('[aria-current="page"]')?.textContent).toContain(
-            'Edit blocks in the chapter'
-        );
-        expect(dialog.querySelector('.help-markdown h1')?.textContent).toBe(
             'Edit blocks in the chapter'
         );
 
@@ -78,8 +94,7 @@ describe('Help guides', () => {
         const link = dialog.querySelector<HTMLAnchorElement>('a[data-help-topic="group-settings"]');
         expect(link).not.toBeNull();
         act(() => link!.click());
-        await settle();
-        expect(dialog.querySelector('.help-markdown h1')?.textContent).toBe('Block settings');
+        await guideShown(dialog, 'Block settings');
 
         act(() => (dialog.querySelector('button[aria-label="Close help"]') as HTMLElement).click());
         expect(dialog.open).toBe(false);

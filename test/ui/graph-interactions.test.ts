@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../helpers/t';
 import { AnyModule, Document, Module } from '../../src/document';
-import { ModuleGraph } from '../../src/ui/components/module-graph';
+import { ModuleGraphView } from '../../src/ui/components/module-graph';
 import { groupNodeId } from '../../src/ui/components/module-graph/group-cards';
 import {
     clearOffset,
@@ -8,7 +9,7 @@ import {
     panToShow,
 } from '../../src/ui/components/module-graph/interactions';
 
-vi.mock('../../src/plugins', () => ({ MODULES: {} }));
+vi.mock('../../src/plugins', () => ({ MODULES: {}, moduleInstanceDescription: () => undefined }));
 
 const PLUGIN = {
     id: 'source.text',
@@ -70,7 +71,7 @@ describe('dropping a connection anywhere on a node', () => {
 describe('the graph', () => {
     let doc: Document;
     let ids: string[];
-    let graph: ModuleGraph;
+    let graph: ModuleGraphView;
     let onSelect: ReturnType<typeof vi.fn>;
     const at = (id: string) => doc.findModule(id)!.graphPos;
     const event = (changes: object = {}) => ({ ctrlKey: false, ...changes });
@@ -84,7 +85,8 @@ describe('the graph', () => {
             return mod.id;
         });
         onSelect = vi.fn();
-        graph = new ModuleGraph({
+        graph = new ModuleGraphView({
+            t,
             document: doc,
             selected: null,
             render: {} as any,

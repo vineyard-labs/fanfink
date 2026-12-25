@@ -6,12 +6,13 @@
   "scripts": {
     "fmt": "prettier --write .",
     "dev": "vite dev",
-    "build": "node scripts/build-workskin-documents.mjs && vite build && node scripts/export-workskin-examples.mjs && node scripts/build-about-page.mjs && node scripts/build-offline.mjs",
+    "build": "node scripts/build-workskin-documents.mjs && vite build && node scripts/copy-example-assets.mjs && node scripts/export-workskin-examples.mjs && node scripts/build-about-page.mjs && node scripts/build-offline.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:offline": "playwright test",
     "test:ao3-update": "ruby test/ao3-parity/generate.rb",
-    "test:wafrn-update": "node test/wafrn-parity/extract.mjs"
+    "test:wafrn-update": "node test/wafrn-parity/extract.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs"
   },
   "homepage": "https://github.com/vaynealtapascine/eo3",
   "license": "MIT",

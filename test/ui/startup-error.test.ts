@@ -63,7 +63,7 @@ describe('startup error screen', () => {
         const [json, name] = vi.mocked(downloadFile).mock.calls[0];
         expect(JSON.parse(json as string).works[0].title).toBe('My story');
         expect(name).toMatch(/^eo3-backup-\d{4}-\d\d-\d\d\.json$/);
-        expect(container.querySelector('[role="status"]')?.textContent).toContain('1 work');
+        expect(container.querySelector('[role="status"]')?.textContent).toContain('Saved works: 1');
     });
 
     it('warns against deleting when the works cannot be backed up', async () => {
@@ -83,7 +83,6 @@ describe('startup error screen', () => {
         const storage = new MemoryStorage();
         const close = vi.spyOn(storage, 'close');
         render(storage);
-
         await click('Delete all fanf.ink data…');
         expect(showConfirm).toHaveBeenCalledTimes(1);
         expect(close).not.toHaveBeenCalled();

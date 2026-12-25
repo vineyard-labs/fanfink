@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { Document, ModuleId, Part } from '../../document';
 import { copiedKey, targetTitle, useSiteTarget } from '../../targets/context';
 import { Modal } from '../../uikit/modal';
+import { lowerLabel, useI18n } from '../../i18n';
+import { translatePlural } from '../../i18n/messages';
 import { Ao3Import } from './ao3-import';
 import { ActionMenu } from './action-menu';
 import { LineIcon } from './icons';
@@ -36,6 +38,7 @@ export function ChapterList({
     onOpenModule: openModule,
     removesContent,
 }: Props) {
+    const { t, locale } = useI18n();
     const target = useSiteTarget();
     const shell = useShell();
     const onSelectPart = (partId: string) => {
@@ -46,8 +49,13 @@ export function ChapterList({
         openModule(moduleId);
         shell?.closeSidebarIfCompact();
     };
-    const label = target.plugin?.partLabel ?? 'Part';
-    const lower = label.toLowerCase();
+    const label = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('partsList.partFallback');
+    const pluralLabel = target.plugin?.partLabelPluralKey
+        ? t(target.plugin.partLabelPluralKey)
+        : label + 's';
+    const lower = lowerLabel(label, locale);
     const [importing, setImporting] = useState(false);
     const sharedStyles = document.sharedStylesModuleId;
     // e.g. a detached part-styles module whose part was removed
@@ -60,7 +68,7 @@ export function ChapterList({
 
     return (
         <>
-            <ol className="chapter-list" aria-label={label + 's'}>
+            <ol className="chapter-list" aria-label={pluralLabel}>
                 {document.parts.map((part, index) => {
                     const posted = part.postedTo[target.id];
                     const elsewhere = Object.keys(part.postedTo)
@@ -68,12 +76,20 @@ export function ChapterList({
                         .map(targetTitle);
                     const status = posted
                         ? changedParts.includes(part.id)
-                            ? { kind: 'warn', text: 'Edited since you posted it' }
-                            : { kind: 'ok', text: `Posted ${posted.at}` }
+                            ? { kind: 'warn', text: t('chapterList.status.editedSincePosted') }
+                            : {
+                                  kind: 'ok',
+                                  text: t('chapterList.status.postedAt', { date: posted.at }),
+                              }
                         : copiedParts.includes(copiedKey(target.id, part.id))
-                        ? { kind: 'warn', text: 'Copied, but not marked as posted' }
+                        ? { kind: 'warn', text: t('chapterList.status.copiedNotMarked') }
                         : elsewhere.length
-                        ? { kind: 'mute', text: `Posted on ${elsewhere.join(', ')}` }
+                        ? {
+                              kind: 'mute',
+                              text: t('chapterList.status.postedOn', {
+                                  sites: elsewhere.join(', '),
+                              }),
+                          }
                         : null;
                     return (
                         <ChapterRow
@@ -99,7 +115,11 @@ export function ChapterList({
                         onClick={() => onOpenModule(sharedStyles)}
                     >
                         <LineIcon name="css" />
-                        <span className="i-title">All {lower}s’ styles</span>
+                        <span className="i-title">
+                            {t('chapterList.allPartsStyles', {
+                                pluralLower: lowerLabel(pluralLabel, locale),
+                            })}
+                        </span>
                     </button>
                 </div>
             )}
@@ -107,18 +127,18 @@ export function ChapterList({
                 <button
                     type="button"
                     className="i-open"
-                    onClick={() => addPart(document, label, onSelectPart)}
+                    onClick={() => addPart(document, label, onSelectPart, t)}
                 >
                     <LineIcon name="plus" />
-                    <span className="i-title">Add {lower}</span>
+                    <span className="i-title">{t('chapterList.addPart', { label: lower })}</span>
                 </button>
                 {target.id === 'ao3' && (
                     <ActionMenu
                         portal
-                        label="More ways to add chapters"
+                        label={t('chapterList.moreWaysToAdd')}
                         actions={[
                             {
-                                label: 'Import existing AO3 work…',
+                                label: t('chapterList.importAo3Work'),
                                 run: () => setImporting(true),
                             },
                         ]}
@@ -127,9 +147,9 @@ export function ChapterList({
             </div>
             {unsentStyles.length > 0 && (
                 <p className="chapter-notice">
-                    {unsentStyles.length === 1
-                        ? `Styles that aren’t connected to any ${lower} do nothing: `
-                        : `${unsentStyles.length} styles aren’t connected to any ${lower}, so they do nothing: `}
+                    {translatePlural(t, 'chapterList.unsentStyles', unsentStyles.length, locale, {
+                        label: lower,
+                    })}{' '}
                     {unsentStyles.map((mod, i) => (
                         <span key={mod.id}>
                             {i > 0 && ', '}
@@ -142,7 +162,7 @@ export function ChapterList({
             )}
             <Modal
                 open={importing}
-                title="Import existing AO3 work"
+                title={t('ao3Import.title')}
                 onClose={() => setImporting(false)}
             >
                 <Ao3Import document={document} onSelectPart={onSelectPart} />
@@ -168,6 +188,7 @@ function ChapterRow({
     isSelected: boolean;
     status: { kind: string; text: string } | null;
 }) {
+    const { t } = useI18n();
     const row = useRef<HTMLLIElement>(null);
     const [renaming, setRenaming] = useState(false);
     const name = `${label} ${index + 1}`;
@@ -188,9 +209,9 @@ function ChapterRow({
             {status && <span className={'status-dot is-' + status.kind} aria-hidden="true" />}
             <ActionMenu
                 portal
-                label={`${name} actions`}
+                label={t('itemList.actions', { name })}
                 actions={() => [
-                    { label: 'Rename…', run: () => setRenaming(true) },
+                    { label: t('moduleGraph.naming.rename'), run: () => setRenaming(true) },
                     ...partActions({
                         document,
                         part,
@@ -199,15 +220,16 @@ function ChapterRow({
                         removesContent,
                         onSelectPart,
                         onOpenModule,
+                        t,
                     }),
                 ]}
             />
             <NamePopover
                 open={renaming}
                 anchor={row.current}
-                label={`${label} title`}
+                label={t('chapterList.partTitle', { label })}
                 initial={part.title}
-                submitLabel="Rename"
+                submitLabel={t('worksList.renameSubmit')}
                 onSubmit={(title) => document.updatePart(part.id, { title })}
                 onClose={() => setRenaming(false)}
             />

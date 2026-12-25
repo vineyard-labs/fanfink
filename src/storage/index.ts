@@ -2,6 +2,7 @@ import { IDBPCursorWithValue, IDBPDatabase, IDBPObjectStore, openDB } from 'idb'
 import { deserialize, migrate, Schema, serialize, nextDocumentId } from './versions';
 import { Document } from '../document';
 import { appendCheckpoint, emptyRecovery, RecoveryState } from './checkpoints';
+import type { Locale } from '../i18n';
 
 export interface StoredWork extends DocumentInfo {
     data: string;
@@ -44,10 +45,94 @@ export async function initStorage(): Promise<Storage> {
 
 export { deserialize, serialize, nextDocumentId };
 
-export async function getExampleDocument(id: string) {
-    const res = await fetch(new URL(`../../assets/examples/${id}`, import.meta.url));
-    if (!res.ok) throw await res.text();
-    const docData = await res.text();
+export async function getExampleDocument(id: string, locale: Locale = 'en') {
+    const res = await fetch(`/assets/examples/${id}`);
+
+    if (!res.ok) {
+        throw new Error(
+            `Example template not found: /assets/examples/${id} (${res.status})`
+        );
+    }
+
+    const contentType = res.headers.get('content-type') ?? '';
+
+    if (contentType.includes('text/html')) {
+        throw new Error(
+            `Expected TOML, but received HTML: /assets/examples/${id}`
+        );
+    }
+
+    let docData = await res.text();
+
+    if (id.endsWith('.toml')) {
+        // A build joins each language's files into one, so the offline copy has fewer to fetch
+        // (scripts/copy-example-assets.mjs).
+        const dictionary = (language: Locale) =>
+            import.meta.env.DEV
+                ? `/assets/examples/${language}/${id.replace(/\.toml$/, '.json')}`
+                : `/assets/examples/${language}.json`;
+
+        // Loads the JSON dictionary and reports when the server returns a non-JSON response.
+        const loadTranslations = async (path: string) => {
+            const response = await fetch(path);
+
+            if (!response.ok) {
+                return {};
+            }
+
+            const contentType = response.headers.get('content-type') ?? '';
+
+            if (contentType.includes('text/html')) {
+                throw new Error(
+                    `Expected JSON translations, but received HTML: ${path}`
+                );
+            }
+
+            const source = await response.text();
+
+            try {
+                const parsed = JSON.parse(source);
+
+                if (
+                    !parsed ||
+                    typeof parsed !== 'object' ||
+                    Array.isArray(parsed)
+                ) {
+                    throw new Error('Expected a JSON object');
+                }
+
+                return parsed as Record<string, string>;
+            } catch (error) {
+                throw new Error(
+                    `Failed to parse translation file: ${path}\n` +
+                    `Response starts with: ${source.slice(0, 100)}\n` +
+                    `Cause: ${String(error)}`
+                );
+            }
+        };
+
+        // English dictionary.
+        const enTranslations = await loadTranslations(dictionary('en'));
+
+        let translations = { ...enTranslations };
+
+        // Dictionary for the selected language.
+        if (locale !== 'en') {
+            const localeTranslations = await loadTranslations(dictionary(locale));
+
+            translations = {
+                ...translations,
+                ...localeTranslations,
+            };
+        }
+
+        // Replaces {{t:key}} placeholders with translations.
+        docData = docData.replace(
+            /\{\{t:([^}]+)\}\}/g,
+            (match, key: string) => translations[key] ?? match
+        );
+    }
+
     return deserialize(docData);
 }
 

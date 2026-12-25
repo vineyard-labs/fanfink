@@ -5,6 +5,7 @@ import { downloadFile, safeFileName } from '../util/download';
 import { ActionMenu, MenuEntry } from './components/action-menu';
 import { LineIcon } from './components/icons';
 import { NamePopover } from './components/name-popover';
+import { useI18n } from '../i18n';
 import './works-list.css';
 
 /** Time to change your mind after deleting a work. */
@@ -59,6 +60,7 @@ export function WorksList({
     onDownload: () => void;
     chapters: ReactNode;
 }) {
+    const { t } = useI18n();
     const storage = useContext(StorageContext);
     const works = useSavedWorks();
     // Not in the list yet: never saved, or saved a moment ago.
@@ -73,16 +75,18 @@ export function WorksList({
         if (work) await storage.saveDocument(nextDocumentId(), work);
     };
 
-    if (!works.length && !unlisted) return <p className="works-empty">No works yet.</p>;
+    if (!works.length && !unlisted) {
+        return <p className="works-empty">{t('worksList.empty')}</p>;
+    }
     return (
-        <ul className="works-list" aria-label="Works in this browser">
+        <ul className="works-list" aria-label={t('worksList.ariaLabel')}>
             {unlisted && (
                 <WorkRow
                     key={current.id ?? 'unsaved'}
                     title={current.title}
                     chapters={chapters}
                     onRename={(title) => onRename(current.id, title)}
-                    actions={[{ label: 'Download work file', run: onDownload }]}
+                    actions={[{ label: t('sidebar.downloadWorkFile'), run: onDownload }]}
                 />
             )}
             {works.map((work) => {
@@ -98,10 +102,10 @@ export function WorksList({
                         onDelete={() => storage.deleteDocument(work.id)}
                         actions={[
                             {
-                                label: 'Download work file',
+                                label: t('sidebar.downloadWorkFile'),
                                 run: () => (isCurrent ? onDownload() : download(work.id)),
                             },
-                            { label: 'Duplicate', run: () => duplicate(work.id) },
+                            { label: t('sidebar.file.duplicate'), run: () => duplicate(work.id) },
                         ]}
                     />
                 );
@@ -128,12 +132,13 @@ function WorkRow({
     onDelete?: () => Promise<void>;
     actions: MenuEntry[];
 }) {
+    const { t, locale } = useI18n();
     const row = useRef<HTMLDivElement>(null);
     const [expanded, setExpanded] = useState(true);
     const [renaming, setRenaming] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const isCurrent = chapters !== undefined;
-    const name = title || 'Untitled';
+    const name = title || t('tabs.untitled');
 
     const remove = useRef(onDelete);
     remove.current = onDelete;
@@ -148,14 +153,14 @@ function WorkRow({
             <li className="work-row is-deleting">
                 <div className="i-row">
                     <span className="i-title" role="status">
-                        Deleting “{name}”
+                        {t('worksList.deleting', { name })}
                     </span>
                     <button
                         className="shell-button is-small"
                         autoFocus
                         onClick={() => setDeleting(false)}
                     >
-                        Keep it
+                        {t('worksList.keepIt')}
                     </button>
                     <span
                         className="i-progress"
@@ -174,7 +179,17 @@ function WorkRow({
                     className="i-open"
                     aria-expanded={isCurrent ? expanded : undefined}
                     aria-current={isCurrent || undefined}
-                    title={dateModified && `Edited ${formatRelativeDate(new Date(dateModified))}`}
+                    title={
+                        dateModified &&
+                        t('worksList.edited', {
+                            when: formatRelativeDate(
+                                new Date(dateModified),
+                                new Date(),
+                                locale,
+                                t('sidebar.date.future')
+                            ),
+                        })
+                    }
                     onClick={() => (onOpen ? onOpen() : setExpanded(!expanded))}
                 >
                     <LineIcon name={isCurrent && expanded ? 'down' : 'right'} />
@@ -183,13 +198,13 @@ function WorkRow({
                 <ActionMenu
                     portal
                     className="is-quiet"
-                    label={`${name} actions`}
+                    label={t('itemList.actions', { name })}
                     actions={[
-                        { label: 'Rename…', run: () => setRenaming(true) },
+                        { label: t('moduleGraph.naming.rename'), run: () => setRenaming(true) },
                         ...actions,
                         '-',
                         onDelete && {
-                            label: 'Delete',
+                            label: t('sidebar.file.delete'),
                             danger: true,
                             run: () => setDeleting(true),
                         },
@@ -199,9 +214,9 @@ function WorkRow({
             <NamePopover
                 open={renaming}
                 anchor={row.current}
-                label="Work title"
+                label={t('ao3.preface.workTitle.label')}
                 initial={title}
-                submitLabel="Rename"
+                submitLabel={t('worksList.renameSubmit')}
                 onSubmit={(next) => void onRename(next)}
                 onClose={() => setRenaming(false)}
             />
@@ -210,16 +225,34 @@ function WorkRow({
     );
 }
 
-export function formatRelativeDate(date: Date, today = new Date()): string {
+export function formatRelativeDate(
+    date: Date,
+    today = new Date(),
+    locale = 'en',
+    futureText = 'in the future'
+): string {
     const deltaHours = (+today - +date) / 3600000;
-    const ago = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+    if (deltaHours < 0) return futureText;
 
-    if (deltaHours < 0) return 'in the future';
-    if (deltaHours < 24) return today.getDate() === date.getDate() ? 'today' : 'yesterday';
+    if (locale === 'en') {
+        const ago = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+        if (deltaHours < 24) return today.getDate() === date.getDate() ? 'today' : 'yesterday';
+        const deltaDays = deltaHours / 24;
+        if (deltaDays < 7) return ago(Math.floor(deltaDays), 'day');
+        const deltaWeeks = deltaDays / 7;
+        if (deltaWeeks < 5) return ago(Math.floor(deltaWeeks), 'week');
+        const months = (day: Date) => day.getFullYear() * 12 + day.getMonth();
+        return ago(months(today) - months(date), 'month');
+    }
+
+    const formatter = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+    if (deltaHours < 24) {
+        return formatter.format(today.getDate() === date.getDate() ? 0 : -1, 'day');
+    }
     const deltaDays = deltaHours / 24;
-    if (deltaDays < 7) return ago(Math.floor(deltaDays), 'day');
+    if (deltaDays < 7) return formatter.format(-Math.floor(deltaDays), 'day');
     const deltaWeeks = deltaDays / 7;
-    if (deltaWeeks < 5) return ago(Math.floor(deltaWeeks), 'week');
+    if (deltaWeeks < 5) return formatter.format(-Math.floor(deltaWeeks), 'week');
     const months = (day: Date) => day.getFullYear() * 12 + day.getMonth();
-    return ago(months(today) - months(date), 'month');
+    return formatter.format(-(months(today) - months(date)), 'month');
 }

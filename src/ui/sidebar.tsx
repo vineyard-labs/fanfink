@@ -1,5 +1,5 @@
 import './sidebar.css';
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Document } from '../document';
 import { ExamplesMenu } from './examples';
 // @ts-ignore
@@ -12,17 +12,19 @@ import { DRIVE_LABELS, useDriveStatus } from '../drive/status';
 import { ActionMenu } from './components/action-menu';
 import { LineIcon, LineIconName } from './components/icons';
 import { LibraryBackupControls } from './components/library-backup';
-import { openHelp } from './help-content';
 import { OfflineDownload } from './components/offline-download';
 import { DriveSyncControls } from './components/drive-sync';
+import { openHelp } from './help-content';
+import { LanguagePicker } from './language-picker';
+import { useI18n } from '../i18n';
 import { isCoarsePointer } from './focus-when-shown';
 
 type PanelId = 'templates' | 'backup' | 'help';
 
-const PANELS: { id: PanelId; title: string; icon: LineIconName }[] = [
-    { id: 'templates', title: 'Templates', icon: 'templates' },
-    { id: 'backup', title: 'Backup and sync', icon: 'cloud' },
-    { id: 'help', title: 'Help and about', icon: 'help' },
+const PANELS: { id: PanelId; titleKey: string; icon: LineIconName }[] = [
+    { id: 'templates', titleKey: 'sidebar.panel.templates', icon: 'templates' },
+    { id: 'backup', titleKey: 'sidebar.panel.backup', icon: 'cloud' },
+    { id: 'help', titleKey: 'sidebar.panel.help', icon: 'help' },
 ];
 
 /**
@@ -43,17 +45,20 @@ export function ApplicationSidebar({
     works: ReactNode;
     onNew: () => void;
     onImportFile: () => void;
-    onLoad: (doc: Document) => void;
+    onLoad: (doc: Document, id: string) => void;
     isMemoryStorage?: boolean;
     liveWorks: () => Map<string, Document>;
     onImported: (ids: string[]) => void;
     /** Import and download buttons for work files. */
     fileActions: ReactNode;
 }) {
+    const { t } = useI18n();
     const [panel, setPanel] = useState<PanelId | null>(null);
     const entries = useRef(new Map<PanelId, HTMLButtonElement>());
     const backButton = useRef<HTMLButtonElement>(null);
     const drive = useDriveStatus();
+
+    const panelTitle = (id: PanelId) => t(PANELS.find((entry) => entry.id === id)!.titleKey);
 
     const open = (id: PanelId) => {
         setPanel(id);
@@ -68,7 +73,7 @@ export function ApplicationSidebar({
         <div
             className="sidebar-panel"
             role="group"
-            aria-label={PANELS.find((entry) => entry.id === id)!.title}
+            aria-label={panelTitle(id)}
             hidden={panel !== id}
         >
             {contents}
@@ -82,18 +87,20 @@ export function ApplicationSidebar({
                 <header className="i-heading">
                     <button type="button" className="i-back" ref={backButton} onClick={close}>
                         <LineIcon name="right" />
-                        <span className="uikit-visually-hidden">Back to works from </span>
-                        {PANELS.find((entry) => entry.id === panel)!.title}
+                        <span className="uikit-visually-hidden">
+                            {t('sidebar.backToWorksFrom')}{' '}
+                        </span>
+                        {panelTitle(panel)}
                     </button>
                 </header>
             ) : (
                 <header className="i-heading">
-                    <h2>{isMemoryStorage ? 'Works in memory' : 'Works'}</h2>
+                    <h2>{isMemoryStorage ? t('sidebar.worksInMemory') : t('sidebar.works')}</h2>
                     <button
                         type="button"
                         className="icon-button"
-                        aria-label="New work"
-                        title="New work"
+                        aria-label={t('sidebar.newWork')}
+                        title={t('sidebar.newWork')}
                         onClick={onNew}
                     >
                         <LineIcon name="plus" />
@@ -101,11 +108,14 @@ export function ApplicationSidebar({
                     <ActionMenu
                         portal
                         className="icon-button"
-                        label="More ways to add works"
+                        label={t('sidebar.moreWaysToAdd')}
                         actions={[
-                            { label: 'Import a file…', run: onImportFile },
-                            { label: 'Start from a template…', run: () => open('templates') },
-                            { label: 'Import a backup…', run: () => open('backup') },
+                            { label: t('sidebar.importFile'), run: onImportFile },
+                            {
+                                label: t('sidebar.startFromTemplate'),
+                                run: () => open('templates'),
+                            },
+                            { label: t('sidebar.importBackup'), run: () => open('backup') },
                         ]}
                     />
                 </header>
@@ -118,8 +128,8 @@ export function ApplicationSidebar({
                     <>
                         {!isMemoryStorage && <DriveSyncControls onImported={onImported} />}
                         <LibraryBackupControls liveWorks={liveWorks} onImported={onImported} />
-                        <section className="i-backup" aria-label="Work files">
-                            <h3 className="i-title">Work files</h3>
+                        <section className="i-backup" aria-label={t('sidebar.workFiles')}>
+                            <h3 className="i-title">{t('sidebar.workFiles')}</h3>
                             <div className="i-buttons">
                                 {fileActions}
                                 <CreateShareUrl />
@@ -129,15 +139,15 @@ export function ApplicationSidebar({
                 )}
                 {show('help', <About />)}
             </div>
-            <nav className="i-entries" aria-label="More">
-                {PANELS.map(({ id, title, icon }) => (
+            <nav className="i-entries" aria-label={t('sidebar.more')}>
+                {PANELS.map(({ id, titleKey, icon }) => (
                     <button
                         key={id}
                         type="button"
                         className="i-entry"
                         aria-expanded={panel === id}
                         aria-description={
-                            id === 'backup' && drive ? DRIVE_LABELS[drive.state] : undefined
+                            id === 'backup' && drive ? t(DRIVE_LABELS[drive.state]) : undefined
                         }
                         ref={(node) => {
                             if (node) entries.current.set(id, node);
@@ -146,7 +156,7 @@ export function ApplicationSidebar({
                         onClick={() => (panel === id ? close() : open(id))}
                     >
                         <LineIcon name={icon} />
-                        <span>{title}</span>
+                        <span>{t(titleKey)}</span>
                         {id === 'backup' && drive && (
                             <span
                                 className={
@@ -164,64 +174,71 @@ export function ApplicationSidebar({
                     </button>
                 ))}
             </nav>
+            <div className="i-language">
+                <LanguagePicker />
+            </div>
         </div>
     );
 }
 
 /** The name across the top; it stays while a panel is open. */
 function Banner() {
+    const { t } = useI18n();
+    const [taglineBefore, taglineAfter = ''] = t('sidebar.tagline', { post: '\0' }).split('\0');
     return (
         <div className="i-banner">
             <div className="i-title-line">
                 <h1>fanf.ink</h1>
-                <span className="i-version" title={'fanf.ink revision ' + gitCommitHash}>
-                    rev. {gitCommitHash}
+                <span
+                    className="i-version"
+                    title={t('sidebar.revisionTitle', { hash: gitCommitHash })}
+                >
+                    {t('sidebar.revision')} {gitCommitHash}
                 </span>
                 <a href={sourceLink} target="_blank" rel="nofollow noreferrer">
-                    source
+                    {t('sidebar.source')}
                 </a>
             </div>
             <p className="i-tagline">
-                <PostName /> <span className="i-end">preprocessor</span>
+                {taglineBefore}
+                <PostName />
+                {taglineAfter}
             </p>
         </div>
     );
 }
-
 const NAMES_FOR_POSTS = [
-    'ao3 fanfic',
-    'ao3 fanfiction',
-    'ao3 fic',
-    'archive o3 fanfic',
-    'archive of our own fan fiction',
-    'archive of our own fic',
+    'sidebar.postname.1',
+    'sidebar.postname.2',
+    'sidebar.postname.3',
+    'sidebar.postname.4',
+    'sidebar.postname.5',
+    'sidebar.postname.6',
 ];
 
 function PostName() {
+    const { t, locale } = useI18n();
     const [nameIndex, setNameIndex] = useState(Math.floor(Math.random() * NAMES_FOR_POSTS.length));
     const node = useRef<HTMLSpanElement>(null);
-    const [width, setWidth] = useState(0);
-
-    useEffect(() => {
-        // get initial width
-        if (node.current) setWidth(node.current.offsetWidth);
-    }, []);
+    const prevWidth = useRef(0);
+    const prevLocale = useRef(locale);
 
     useLayoutEffect(() => {
         const domNode = node.current;
         if (!domNode) return;
         const nodeWidth = domNode.offsetWidth;
-        const prevWidth = width;
-        setWidth(nodeWidth);
+        const fromWidth = prevLocale.current === locale ? prevWidth.current : 0;
+        prevLocale.current = locale;
+        prevWidth.current = nodeWidth;
 
-        if (prevWidth) {
+        if (fromWidth && fromWidth !== nodeWidth) {
             for (const anim of domNode.getAnimations()) anim.cancel();
-            domNode.animate([{ width: prevWidth + 'px' }, { width: nodeWidth + 'px' }], {
+            domNode.animate([{ width: fromWidth + 'px' }, { width: nodeWidth + 'px' }], {
                 duration: 200,
                 easing: 'cubic-bezier(.2, .3, 0, 1)',
             });
         }
-    }, [nameIndex]);
+    }, [nameIndex, locale]);
 
     const cycle = () => {
         setNameIndex((nameIndex + 1) % NAMES_FOR_POSTS.length);
@@ -229,37 +246,39 @@ function PostName() {
 
     return (
         <span className="i-post" onClick={cycle} ref={node}>
-            {NAMES_FOR_POSTS[nameIndex]}
+            {t(NAMES_FOR_POSTS[nameIndex])}
         </span>
     );
 }
 
 function About() {
+    const { t } = useI18n();
     return (
         <>
-            <ul className="i-items" aria-label="Editor information">
+            <ul className="i-items" aria-label={t('sidebar.editorInfo')}>
                 <li>
-                    <Button run={() => openHelp()}>Help and guides</Button>
+                    <Button run={() => openHelp()}>{t('sidebar.help.guides')}</Button>
                 </li>
                 <OfflineDownload />
             </ul>
-            <nav className="i-legal" aria-label="Legal">
+            <nav className="i-legal" aria-label={t('sidebar.legal')}>
                 <a href="/terms/" rel="noopener noreferrer" target="_blank">
-                    Terms of Service
+                    {t('sidebar.legal.terms')}
                 </a>
                 <a href="/privacy/" rel="noopener noreferrer" target="_blank">
-                    Privacy Policy
+                    {t('sidebar.legal.privacy')}
                 </a>
                 <a href={sourceLink} rel="nofollow noreferrer" target="_blank">
-                    Source code
+                    {t('sidebar.legal.sourceCode')}
                 </a>
-                <p>These open in a new tab.</p>
+                <p>{t('sidebar.legal.opensNewTab')}</p>
             </nav>
         </>
     );
 }
 
 function CreateShareUrl() {
+    const { t } = useI18n();
     const button = useRef<Button>(null);
     const [open, setOpen] = useState(false);
     const [url, setUrl] = useState('');
@@ -273,10 +292,10 @@ function CreateShareUrl() {
     return (
         <div className="create-share-url">
             <Button run={() => setOpen(true)} ref={button}>
-                Create shareable URL
+                {t('sidebar.share.create')}
             </Button>
             <DirPopover
-                label="Create shareable URL"
+                label={t('sidebar.share.title')}
                 open={open}
                 onClose={() => {
                     setOpen(false);
@@ -286,21 +305,18 @@ function CreateShareUrl() {
                 anchorBias="left"
             >
                 <div className="i-dialog-contents">
-                    <h1>Create Shareable URL</h1>
-                    <p>
-                        Save your document and upload it somewhere that allows cross-origin access
-                        and paste it below!
-                    </p>
+                    <h1>{t('sidebar.share.title')}</h1>
+                    <p>{t('sidebar.share.instructions')}</p>
                     <TextField
-                        aria-label="Uploaded work URL"
                         value={url}
                         onChange={setUrl}
-                        placeholder="e.g. https://gist.githubusercontent.com/..."
+                        aria-label={t('sidebar.share.uploadedUrl')}
+                        placeholder={t('sidebar.share.placeholder')}
                     />
-                    <p>Result:</p>
+                    <p>{t('sidebar.share.result')}</p>
                     <TextField
-                        aria-label="Shareable URL"
                         value={shareUrl.toString()}
+                        aria-label={t('sidebar.share.shareableUrl')}
                         onChange={() => {}}
                         readOnly
                         onFocus={(e) => {

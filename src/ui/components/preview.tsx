@@ -1,6 +1,15 @@
 import { createRef, useState, useEffect, PureComponent, useRef, useInsertionEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Data, Document, HtmlData, ModuleId, RenderState, RenderTarget } from '../../document';
+import {
+    Data,
+    dataTypeName,
+    Document,
+    HtmlData,
+    ModuleId,
+    RenderState,
+    RenderTarget,
+} from '../../document';
+import { moduleInstanceDescription } from '../../plugins';
 import { CodeEditor } from './code-editor';
 import { PostPreview, PreviewConfig, makeDefaultPreviewConfig } from './post-preview';
 import { DataPreview } from './data-preview';
@@ -20,6 +29,7 @@ import { PostPanel, StatusDetails } from './post-preview/post-panel';
 import type { PostData } from './post-preview/post-data';
 import { EyeIcon, LineIcon } from './icons';
 import './preview.scss';
+import { useI18n } from '../../i18n/context';
 import { DirPopover } from '../../uikit/dir-popover';
 import { Modal } from '../../uikit/modal';
 import { Select } from '../../uikit/select';
@@ -52,6 +62,7 @@ export function Preview({
 }: Preview.Props) {
     let contents = null;
     const shownPart = document.findPart(partId ?? '') ?? document.parts[0];
+    const { t } = useI18n();
     const { id: siteTargetId, plugin: siteTargetPlugin, setId: setSiteTargetId } = useSiteTarget();
     const [previewConfig, onPreviewConfigChange] = useState<PreviewConfig | null>(null);
     const [readMore, setReadMore] = useState(false);
@@ -109,12 +120,9 @@ export function Preview({
     if (clickToRender) {
         contents = (
             <div className="i-preview-click-to-render">
-                <p className="i-title">Preview paused</p>
-                <p className="i-description">
-                    fanf.ink was reloaded twice in a row, so the preview is waiting in case it was
-                    the cause. Your work is unchanged.
-                </p>
-                <button onClick={clickToRender}>Show preview</button>
+                <p className="i-title">{t('preview.paused.title')}</p>
+                <p className="i-description">{t('preview.paused.description')}</p>
+                <button onClick={clickToRender}>{t('preview.paused.show')}</button>
             </div>
         );
     } else if (render.output) {
@@ -134,10 +142,12 @@ export function Preview({
                 <div className="i-preview-click-to-render">
                     <p className="i-description">
                         {render.live
-                            ? 'Loading the selected chapter…'
-                            : 'Update the preview to see the selected chapter.'}
+                            ? t('preview.selectedChapter.loading')
+                            : t('preview.selectedChapter.update')}
                     </p>
-                    {compact && !render.live && <button onClick={onRender}>Update preview</button>}
+                    {compact && !render.live && (
+                        <button onClick={onRender}>{t('preview.update')}</button>
+                    )}
                 </div>
             );
         } else if (
@@ -171,7 +181,7 @@ export function Preview({
                             document.setPartPosted(siteTargetId, id, posted, rules)
                         }
                         onCleanupUnusedStyles={() => document.cleanupUnusedSkinRules(siteTargetId)}
-                        onSplitPart={(id, fits) => splitPart(document, id, fits)}
+                        onSplitPart={(id, fits) => splitPart(document, id, fits, t)}
                         onPruneProtectedStyles={(names) => {
                             const module = document.findModule(document.importedSkinModuleId ?? '');
                             const css =
@@ -222,7 +232,9 @@ export function Preview({
         const module = render.error.source ? document.findModule(render.error.source) : null;
         const moduleName = module
             ? `${document.modules.indexOf(module) + 1}. ${
-                  module.title || module.plugin.description(module.data)
+                  module.title ||
+                  moduleInstanceDescription(module.plugin.id, module.data, t) ||
+                  module.plugin.description(module.data)
               }`
             : null;
 
@@ -232,7 +244,7 @@ export function Preview({
             errorString
                 .split('\n')
                 .find((line) => line.trim())
-                ?.replace(/^\w*Error: /, '') ?? 'Something went wrong.';
+                ?.replace(/^\w*Error: /, '') ?? t('preview.error.fallback');
         const hasMore = errorString.trim().includes('\n');
         let sourceJavascript = (render.error.error as any).sourceJavascript;
         let sourceJavascriptLine = (render.error.error as any).sourceJavascriptLine;
@@ -250,28 +262,26 @@ export function Preview({
             <div className="preview-error" role="status">
                 <div className="error-title">
                     {moduleName
-                        ? `The preview stopped at “${moduleName}”`
-                        : 'The preview couldn’t be updated'}
+                        ? t('preview.error.stoppedAt', { module: moduleName })
+                        : t('preview.error.couldntUpdate')}
                 </div>
                 <p className="error-summary">{summary}</p>
                 <p className="error-help">
-                    Your work is safe.{' '}
-                    {module
-                        ? 'Fix the problem in that module and the preview comes back.'
-                        : 'Undo your last change, or check how the modules are connected.'}
+                    {t('preview.error.workSafe')}{' '}
+                    {module ? t('preview.error.fixModule') : t('preview.error.undoOrCheck')}
                 </p>
                 {module ? (
                     <button className="error-open" onClick={() => onOpenModule(module.id)}>
-                        Open this module
+                        {t('preview.error.openModule')}
                     </button>
                 ) : null}
                 {hasMore || sourceJavascript ? (
                     <details className="error-details">
-                        <summary>Technical details</summary>
+                        <summary>{t('preview.error.technicalDetails')}</summary>
                         <div className="error-contents">{errorString}</div>
                         {sourceJavascript ? (
                             <div className="error-source">
-                                <div className="inner-title">Source Script</div>
+                                <div className="inner-title">{t('preview.error.sourceScript')}</div>
                                 <SourceJavascript
                                     source={sourceJavascript}
                                     line={sourceJavascriptLine}
@@ -286,7 +296,13 @@ export function Preview({
 
     const outputOptions = document.modules.map((module, index) => ({
         id: module.id,
-        label: index + 1 + '. ' + (module.title || module.plugin.description(module.data)),
+        label:
+            index +
+            1 +
+            '. ' +
+            (module.title ||
+                moduleInstanceDescription(module.plugin.id, module.data, t) ||
+                module.plugin.description(module.data)),
     }));
     const sites: { id: SiteTargetId; title: string }[] = [
         ...Object.entries(SITE_TARGETS).map(([id, { title }]) => ({ id, title })),
@@ -298,35 +314,39 @@ export function Preview({
         checked: siteTargetId === id,
         run: () => setSiteTargetId(id),
     }));
-    const staleMessage = stale && !render.live ? 'Out of date' : '';
+    const staleMessage = stale && !render.live ? t('preview.stale') : '';
     const siteName = siteTargetPlugin?.shortTitle ?? siteLabel ?? '';
     const skinOutput = siteTargetPlugin?.outputs.find((output) => output.scope === 'work');
-    const editCustomSites = { label: 'Custom sites…', run: () => setEditingProfiles(true) };
+    const skinLabel = skinOutput?.labelKey ? t(skinOutput.labelKey) : skinOutput?.label;
+    const editCustomSites = {
+        label: t('preview.site.custom'),
+        run: () => setEditingProfiles(true),
+    };
     const updateButton = !render.live && (
         <button
             type="button"
             className="shell-button is-small"
             disabled={!!clickToRender}
-            title={clickToRender ? 'Show preview first' : undefined}
+            title={clickToRender ? t('preview.showPreviewFirst') : undefined}
             onClick={onRender}
         >
-            Update
+            {t('preview.updateShort')}
         </button>
     );
     const renderOutputSelect = (labelled = false) => (
         <Select
             className="output-select"
             wrapperClassName="output-select-wrap"
-            aria-label={labelled ? undefined : 'What to preview'}
-            title="What to preview: the finished page, or what one node puts out"
+            aria-label={labelled ? undefined : t('preview.output.ariaLabel')}
+            title={t('preview.output.title')}
             value={render.target || 'output'}
             onChange={(e) => {
                 const target = e.currentTarget.value;
                 onTargetChange(target === 'output' ? null : target);
             }}
         >
-            <option value="output">Finished page</option>
-            <optgroup label="One node's output">
+            <option value="output">{t('preview.output.finishedPage')}</option>
+            <optgroup label={t('preview.output.module')}>
                 {outputOptions.map((option) => (
                     <option value={option.id} key={option.id}>
                         {option.label}
@@ -351,17 +371,17 @@ export function Preview({
             {!postable && (
                 <p className="i-empty">
                     {render.error
-                        ? 'There’s nothing to post until the problem in the preview is fixed.'
+                        ? t('preview.postEmpty.error')
                         : clickToRender
-                        ? 'Show the preview first.'
-                        : 'Getting it ready…'}
+                        ? t('preview.postEmpty.paused')
+                        : t('preview.postEmpty.loading')}
                 </p>
             )}
         </>
     );
 
     return (
-        <div className="data-preview" aria-label="Preview">
+        <div className="data-preview" aria-label={t('preview.ariaLabel')}>
             <ProfileEditor
                 open={editingProfiles}
                 document={document}
@@ -385,7 +405,7 @@ export function Preview({
                     siteMenu={
                         <ActionMenu
                             portal
-                            label={`Site to post to: ${siteLabel ?? ''}`}
+                            label={t('preview.siteToPostTo', { site: siteLabel ?? '' })}
                             text={
                                 <>
                                     {siteLabel}
@@ -403,16 +423,20 @@ export function Preview({
                 <button
                     type="button"
                     className="i-live"
-                    title={render.live ? 'Turn live update off' : 'Turn live update on'}
+                    title={
+                        render.live
+                            ? t('preview.liveUpdate.turnOff')
+                            : t('preview.liveUpdate.turnOn')
+                    }
                     onClick={() => onLiveChange(!render.live)}
                 >
-                    Live update {render.live ? 'on' : 'off'}
+                    {render.live ? t('preview.liveUpdate.on') : t('preview.liveUpdate.off')}
                 </button>
             </ShellSlot>
             <ShellSlot name="phoneMenu">
                 {!render.target && (
                     <label className="i-field">
-                        <span className="i-field-label">Target website</span>
+                        <span className="i-field-label">{t('preview.targetWebsite')}</span>
                         <Select
                             value={siteTargetId}
                             onChange={(event) => {
@@ -426,23 +450,25 @@ export function Preview({
                                     {title}
                                 </option>
                             ))}
-                            <option value={EDIT_PROFILES}>Custom sites…</option>
+                            <option value={EDIT_PROFILES}>{t('preview.site.custom')}</option>
                         </Select>
                     </label>
                 )}
                 <label className="i-field">
-                    <span className="i-field-label">Preview output</span>
+                    <span className="i-field-label">{t('preview.previewOutput')}</span>
                     {renderOutputSelect(true)}
                 </label>
                 <CompactChoice
                     aria-pressed={render.live}
                     onClick={() => onLiveChange(!render.live)}
                 >
-                    Live update: {render.live ? 'on' : 'off'}
+                    {render.live ? t('preview.liveUpdate.menuOn') : t('preview.liveUpdate.menuOff')}
                 </CompactChoice>
                 {skinOutput && !render.target && (
                     <CompactChoice aria-pressed={showSkin} onClick={() => setShowSkin(!showSkin)}>
-                        {skinOutput.label}: {showSkin ? 'on' : 'off'}
+                        {showSkin
+                            ? t('preview.skinToggle.on', { label: skinLabel ?? '' })
+                            : t('preview.skinToggle.off', { label: skinLabel ?? '' })}
                     </CompactChoice>
                 )}
             </ShellSlot>
@@ -451,7 +477,7 @@ export function Preview({
                     {!render.live && (
                         <div className="pane-header">
                             <span className="i-stale" role="status">
-                                {staleMessage || 'Live update is off'}
+                                {staleMessage || t('preview.liveUpdate.isOff')}
                             </span>
                             <span className="i-spacer" />
                             {updateButton}
@@ -459,8 +485,8 @@ export function Preview({
                     )}
                 </>
             ) : (
-                <div className="pane-header" role="group" aria-label="Preview controls">
-                    <h2 className="i-heading">Preview</h2>
+                <div className="pane-header" role="group" aria-label={t('preview.controls')}>
+                    <h2 className="i-heading">{t('preview.heading')}</h2>
                     {needsPartPicker && (
                         <PartPicker
                             document={document}
@@ -474,10 +500,7 @@ export function Preview({
                     <span
                         className="i-stale"
                         role="status"
-                        title={
-                            staleMessage &&
-                            'The preview and the Post panel still have your work before your latest changes'
-                        }
+                        title={staleMessage ? t('preview.staleTitle') : undefined}
                     >
                         {staleMessage}
                     </span>
@@ -486,27 +509,32 @@ export function Preview({
                         className={'render-indicator' + (render.rendering ? ' is-rendering' : '')}
                     />
                     {!render.target && siteName && (
-                        <span className="shell-tag" title={'Shown as on ' + siteLabel}>
+                        <span
+                            className="shell-tag"
+                            title={t('preview.shownAsOn', { site: siteLabel ?? '' })}
+                        >
                             {siteName}
-                            {!showSkin && skinOutput && ', no ' + skinOutput.label}
+                            {!showSkin &&
+                                skinLabel &&
+                                t('preview.noSkinSuffix', { label: skinLabel })}
                         </span>
                     )}
                     <ActionMenu
                         portal
                         className="icon-button"
-                        label="Preview options"
-                        note="Show as it looks on"
+                        label={t('preview.options')}
+                        note={t('preview.showAsItLooksOn')}
                         actions={[
                             ...siteActions,
                             editCustomSites,
                             '-',
                             {
-                                label: 'Live update',
+                                label: t('preview.liveUpdate'),
                                 checked: render.live,
                                 run: () => onLiveChange(!render.live),
                             },
                             skinOutput && {
-                                label: skinOutput.label,
+                                label: skinLabel ?? skinOutput.label,
                                 checked: showSkin,
                                 run: () => setShowSkin(!showSkin),
                             },
@@ -550,8 +578,14 @@ export function Preview({
                             onClick={() => (showSkin ? setEditorView('split') : setShowSkin(true))}
                         >
                             {showSkin
-                                ? `Edit in ${compact ? 'Sections' : 'Split'}`
-                                : `Show the ${skinOutput?.label ?? 'styles'} to edit`}
+                                ? t('preview.editIn', {
+                                      view: compact
+                                          ? t('simpleEditor.sections')
+                                          : t('editor.view.split'),
+                                  })
+                                : t('preview.showSkinToEdit', {
+                                      label: skinLabel ?? t('preview.stylesFallback'),
+                                  })}
                         </button>
                     </div>,
                     tools
@@ -606,6 +640,7 @@ function PostButton({
     siteMenu: React.ReactNode;
     children: React.ReactNode;
 }) {
+    const { t } = useI18n();
     const button = useRef<HTMLButtonElement>(null);
     return (
         <>
@@ -617,11 +652,16 @@ function PostButton({
                 aria-expanded={open}
                 onClick={onOpen}
             >
-                Post
+                {t('preview.post')}
                 {!compact && <LineIcon name="down" />}
             </button>
             {compact ? (
-                <Modal sheet open={open} title={`Post to ${siteName}`} onClose={onClose}>
+                <Modal
+                    sheet
+                    open={open}
+                    title={t('preview.postToSite', { site: siteName })}
+                    onClose={onClose}
+                >
                     {children}
                 </Modal>
             ) : (
@@ -630,13 +670,13 @@ function PostButton({
                     shade={false}
                     anchor={button.current}
                     anchorBias="corner"
-                    label="Post"
+                    label={t('preview.post')}
                     open={open}
                     onClose={onClose}
                 >
                     <div className="post-popover">
                         <header className="i-head">
-                            <h2>Post to</h2>
+                            <h2>{t('preview.postTo')}</h2>
                             {siteMenu}
                         </header>
                         {children}
@@ -662,31 +702,35 @@ function ExamineBar({
     onSourceChange: (source: boolean) => void;
     onClose: () => void;
 }) {
+    const { t } = useI18n();
     const mode = (value: boolean, name: string) => (
         <button type="button" aria-pressed={source === value} onClick={() => onSourceChange(value)}>
             {name}
         </button>
     );
     return (
-        <div className="examine-bar" role="group" aria-label="Examining one node">
+        <div className="examine-bar" role="group" aria-label={t('preview.examine.ariaLabel')}>
             <EyeIcon />
             <span className="i-label" role="status">
                 <strong>{label}</strong>
                 {data && (
-                    <span className="i-type"> {data.typeDescription()}, as it leaves the node</span>
+                    <span className="i-type">
+                        {' '}
+                        {t('preview.examine.asItLeaves', { type: dataTypeName(data, t) })}
+                    </span>
                 )}
             </span>
             {data instanceof HtmlData && (
                 <span className="i-modes">
-                    {mode(false, 'Rendered')}
-                    {mode(true, 'Source')}
+                    {mode(false, t('preview.examine.rendered'))}
+                    {mode(true, t('preview.examine.source'))}
                 </span>
             )}
             <button
                 type="button"
                 className="i-close"
-                aria-label="Back to the finished page"
-                title="Back to the finished page"
+                aria-label={t('preview.examine.back')}
+                title={t('preview.examine.back')}
                 onClick={onClose}
             >
                 ✕
@@ -746,20 +790,25 @@ class SourceJavascript extends PureComponent<{ source: string; line?: number }> 
 }
 
 /** Splits a part at the last block boundary where its first piece passes `fits`. */
-function splitPart(document: Document, partId: string, fits: (html: string) => boolean) {
+function splitPart(
+    document: Document,
+    partId: string,
+    fits: (html: string) => boolean,
+    t: (key: string) => string
+) {
     const found = document.splittableContent(partId);
     if ('reason' in found) return found.reason;
     const contents = (found.module.data as { contents?: string }).contents ?? '';
     if (contents.includes(SPLIT_MARKER)) {
         const marked = splitHtmlAtMarker(contents);
-        if (!marked) return 'Place the chapter break between content on both sides.';
-        if (!fits(marked.first)) return 'The content before the chapter break is still too long.';
+        if (!marked) return t('preview.split.markerPosition');
+        if (!fits(marked.first)) return t('preview.split.contentTooLong');
         document.splitPart(partId, marked.first, marked.second);
         return null;
     }
     const result = splitHtml(contents, fits);
     if (!result) {
-        return 'There’s no place to split it: its first paragraph or block is already too long.';
+        return t('preview.split.noSuitablePlace');
     }
     document.splitPart(partId, result.first, result.second);
     return null;

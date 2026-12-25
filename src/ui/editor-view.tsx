@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Segmented } from '../uikit/segmented';
 import { LineIcon } from './components/icons';
 import './editor-view.css';
+import { useI18n } from '../i18n';
 
 /**
  * How a work is laid out: "page" (the finished page, edited in place), "split" (the chapter's
@@ -55,34 +56,42 @@ export function useEditorView(): EditorView {
     return view;
 }
 
-const VIEWS: { value: EditorView; label: string; icon: React.ReactNode; title: string }[] = [
-    {
-        value: 'page',
-        label: 'Page',
-        icon: <LineIcon name="page" />,
-        title: 'Write on the finished page',
-    },
-    {
-        value: 'split',
-        label: 'Split',
-        icon: <LineIcon name="split" />,
-        title: 'The chapter’s sections beside the page',
-    },
-    {
-        value: 'nodes',
-        label: 'Nodes',
-        icon: <LineIcon name="nodes" />,
-        title: 'Every node and how they connect',
-    },
-];
-
 /** Page | Split | Nodes, in the title bar and the phone's ⋯ menu. */
 export function EditorViewSwitch({ view }: { view: EditorView }) {
-    return <Segmented label="Editor view" value={view} options={VIEWS} onChange={setEditorView} />;
+    const { t } = useI18n();
+    const options: { value: EditorView; label: string; icon: React.ReactNode; title: string }[] = [
+        {
+            value: 'page',
+            label: t('editor.view.page'),
+            icon: <LineIcon name="page" />,
+            title: t('editor.view.page.title'),
+        },
+        {
+            value: 'split',
+            label: t('editor.view.split'),
+            icon: <LineIcon name="split" />,
+            title: t('editor.view.split.title'),
+        },
+        {
+            value: 'nodes',
+            label: t('editor.view.nodes'),
+            icon: <LineIcon name="nodes" />,
+            title: t('editor.view.nodes.title'),
+        },
+    ];
+    return (
+        <Segmented
+            label={t('editor.view.label')}
+            value={view}
+            options={options}
+            onChange={setEditorView}
+        />
+    );
 }
 
 /** Asked once, the first time fanf.ink opens in this browser. */
 export function EditorViewWelcome() {
+    const { t } = useI18n();
     const dialog = useRef<HTMLDialogElement>(null);
     const [asked, setAsked] = useState(() => storedEditorView() !== null || fallback !== null);
 
@@ -106,26 +115,18 @@ export function EditorViewWelcome() {
                 choose('page');
             }}
         >
-            <h2 id="editor-view-welcome-title">How would you like to edit?</h2>
+            <h2 id="editor-view-welcome-title">{t('editor.view.welcome.title')}</h2>
             <div className="i-choices">
                 <button className="i-choice is-primary" autoFocus onClick={() => choose('page')}>
-                    <strong>Page</strong>
-                    <span>
-                        Write on the finished page, and add styles and ready-made blocks where you
-                        want them. Best if you just want to write and post.
-                    </span>
+                    <strong>{t('editor.view.page')}</strong>
+                    <span>{t('editor.view.page.description')}</span>
                 </button>
                 <button className="i-choice" onClick={() => choose('nodes')}>
-                    <strong>Nodes</strong>
-                    <span>
-                        Wire modules together in a graph. For full control, if you’ve used
-                        prechoster or node editors before.
-                    </span>
+                    <strong>{t('editor.view.nodes')}</strong>
+                    <span>{t('editor.view.nodes.description')}</span>
                 </button>
             </div>
-            <p className="i-note">
-                To switch later, use Page, Split and Nodes at the top (in the ⋯ menu on a phone).
-            </p>
+            <p className="i-note">{t('editor.view.welcome.note')}</p>
         </dialog>
     );
 }

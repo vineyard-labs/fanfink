@@ -8,10 +8,10 @@ export interface DriveStatus {
 }
 
 export const DRIVE_LABELS: Record<DriveStatus['state'], string> = {
-    synced: 'Drive synced',
-    syncing: 'Syncing Drive',
-    offline: 'Drive offline',
-    problem: 'Drive needs attention',
+    synced: 'drive.status.synced',
+    syncing: 'drive.status.syncing',
+    offline: 'drive.status.offline',
+    problem: 'drive.status.problem',
 };
 
 let status: DriveStatus | null = null;

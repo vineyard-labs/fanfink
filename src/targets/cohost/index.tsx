@@ -41,6 +41,10 @@ const plugin: SiteTargetPlugin<RenderConfig> = {
     outputs: [{ id: 'html', label: 'HTML', typeId: 'text/html', scope: 'part' }],
 
     partLabel: 'Post',
+    partLabelKey: 'cohost.partLabel',
+    partLabelPluralKey: 'cohost.partLabelPlural',
+    partLabelGenitiveKey: 'cohost.partLabelGenitive',
+    partLabelAccusativeKey: 'cohost.partLabelAccusative',
     partMaxChars: COHOST_APPROX_MAX_PAYLOAD_SIZE,
 
     previewCssScope: '.co-prose',

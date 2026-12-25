@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { lowerLabel, useI18n } from '../../i18n';
 import {
     AnyModule,
     Document,
@@ -19,7 +20,7 @@ import {
     LinearOrderError,
     managedModuleIds,
 } from '../../linear';
-import { MODULES } from '../../plugins';
+import { MODULES, moduleInstanceDescription } from '../../plugins';
 import { SettingsForm } from '../../plugins/source/settings';
 import type { SettingsData } from '../../plugins/source/settings-values';
 import { useExamples } from '../../groups/use-examples';
@@ -36,38 +37,47 @@ import { TextField } from '../../uikit/text-field';
 import { ModulePicker } from './module-picker';
 import { PartPicker } from './part-picker';
 import './simple-editor.css';
-
+type Translate = ReturnType<typeof useI18n>['t'];
 /**
  * The Split view's sections: the selected part as a list of items, top to bottom, with the
  * wiring following from the order (see `linear.ts`). Works it can't show as a list get a notice
  * and a way into the nodes view instead.
  */
 export function SimpleEditor({ document, partId, onSelectPart, userData }: SimpleEditor.Props) {
+    const { t, locale } = useI18n();
     const target = useSiteTarget();
-    const label = target.plugin?.partLabel ?? 'Part';
-    const lower = label.toLowerCase();
+    const label = target.plugin?.partLabel ?? t('simpleEditor.partLabel');
+    const displayLabel = target.plugin?.partLabelKey ? t(target.plugin.partLabelKey) : label;
+    const lower = lowerLabel(displayLabel, locale);
     const part = document.findPart(partId ?? '') ?? document.parts[0];
     const partIndex = document.parts.indexOf(part);
     const result = document.linear;
 
     if (!('layout' in result)) {
+        const reasonModule = result.reason.nameModuleId
+            ? document.findModule(result.reason.nameModuleId)
+            : undefined;
+
+        const reasonValues = result.reason.nameModuleId
+            ? {
+                  ...result.reason.values,
+                  module: reasonModule ? moduleName(reasonModule, t) : '',
+              }
+            : result.reason.values;
         return (
-            <section className="simple-editor" aria-label="Sections">
+            <section className="simple-editor" aria-label={t('simpleEditor.sections')}>
                 <header className="pane-header">
-                    <h2 className="i-heading">Sections</h2>
+                    <h2 className="i-heading">{t('simpleEditor.sections')}</h2>
                     <PartPicker document={document} selected={part} onSelectPart={onSelectPart} />
                 </header>
                 <div className="i-notice">
-                    <p>
-                        This work is connected in a way that can’t be shown as a list of sections,
-                        so it can only be edited in Nodes.
-                    </p>
-                    <p className="i-reason">{result.reason}</p>
+                    <p>{t('simpleEditor.notice')}</p>
+                    <p className="i-reason">{t(result.reason.key, reasonValues)}</p>
                     <button
                         className="shell-button is-primary"
                         onClick={() => setEditorView('nodes')}
                     >
-                        Open Nodes
+                        {t('inlineChapter.openNodes')}
                     </button>
                 </div>
             </section>
@@ -82,7 +92,9 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
             document.applyLinearLayout({ parts: { ...layout.parts, ...lists } }, added);
         } catch (error) {
             if (!(error instanceof LinearOrderError)) throw error;
-            showAlert(error.message, { title: 'Can’t put it there' });
+            showAlert(t('simpleEditor.mirroredOrderError'), {
+                title: t('simpleEditor.cannotPutThere'),
+            });
         }
     };
     const setItems = (next: LinearItem[], added?: Added, other?: Record<string, LinearItem[]>) =>
@@ -138,9 +150,12 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
     };
     const remove = async (index: number, name: string, mirrored: boolean) => {
         const message = mirrored
-            ? `Remove “${name}” from this ${lower}? It stays in the others.`
-            : `Remove “${name}” from this ${lower}?`;
-        const yes = await showConfirm(message, { confirmLabel: 'Remove', danger: true });
+            ? t('simpleEditor.remove.confirmMirrored', { name, partLabel: lower })
+            : t('simpleEditor.remove.confirm', { name, partLabel: lower });
+        const yes = await showConfirm(message, {
+            confirmLabel: t('simpleEditor.remove.confirmLabel'),
+            danger: true,
+        });
         if (yes) setItems(items.filter((_, i) => i !== index));
     };
     const add = (item: LinearItem, added?: Added) => setItems([...items, item], added);
@@ -151,7 +166,10 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
         return `${label} ${i + 1}${p.title ? `: ${p.title}` : ''}`;
     };
     const shortPartNames = (indices: number[]) =>
-        `${label}${indices.length > 1 ? 's' : ''} ${indices.map((j) => j + 1).join(', ')}`;
+        t(indices.length > 1 ? 'simpleEditor.parts.many' : 'simpleEditor.parts.one', {
+            label,
+            numbers: indices.map((j) => j + 1).join(', '),
+        });
 
     // Items in other parts that could be mirrored here, each once.
     const listedHere = new Set(items.map(itemKey));
@@ -166,15 +184,18 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
         }
     });
     const mirrorChoices = [...elsewhere.values()].map(({ item, parts }) => ({
-        title: itemName(document, item),
-        description: `In ${shortPartNames(parts)}`,
+        title: itemName(document, item, t),
+        description: t('simpleEditor.inParts', { parts: shortPartNames(parts) }),
         add: () => add(item),
     }));
 
     return (
-        <section className="simple-editor" aria-label={`${partName(partIndex)} contents`}>
+        <section
+            className="simple-editor"
+            aria-label={t('simpleEditor.contents', { partName: partName(partIndex) })}
+        >
             <header className="pane-header">
-                <h2 className="i-heading">Sections</h2>
+                <h2 className="i-heading">{t('simpleEditor.sections')}</h2>
                 <PartPicker document={document} selected={part} onSelectPart={onSelectPart} />
                 <span className="i-spacer" />
                 <AddMenu
@@ -185,7 +206,7 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
                     buttonLabel={
                         <>
                             <LineIcon name="plus" />
-                            Add section
+                            {t('simpleEditor.addSection')}
                         </>
                     }
                 />
@@ -229,18 +250,25 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
                             ...(isEffect(item)
                                 ? []
                                 : others.map(({ p, j }) => ({
-                                      label: `Mirror in ${partName(j)}`,
+                                      label: t('simpleEditor.mirrorIn', { partName: partName(j) }),
                                       run: () => mirrorTo(item, p.id),
                                   }))),
                             ...others.map(({ p, j }) => ({
-                                label: `Move to ${partName(j)}`,
+                                label: t('simpleEditor.moveTo', { partName: partName(j) }),
                                 run: () => moveToPart(i, p.id),
                             })),
                             ...(mirrored
-                                ? [{ label: 'Make a separate copy here', run: () => separate(i) }]
+                                ? [
+                                      {
+                                          label: t('simpleEditor.makeSeparate'),
+                                          run: () => separate(i),
+                                      },
+                                  ]
                                 : []),
                             {
-                                label: mirrored ? `Remove from this ${lower}` : 'Remove',
+                                label: mirrored
+                                    ? t('simpleEditor.removeFrom', { partLabel: lower })
+                                    : t('simpleEditor.remove'),
                                 danger: true,
                                 run: () => remove(i, name, mirrored),
                             },
@@ -248,10 +276,7 @@ export function SimpleEditor({ document, partId, onSelectPart, userData }: Simpl
                     }}
                 />
             ) : (
-                <p className="i-empty">
-                    This {lower} is empty. Add your text, or a ready-made block like a letter or a
-                    text-message thread.
-                </p>
+                <p className="i-empty">{t('simpleEditor.empty', { partLabel: lower })}</p>
             )}
             {pinned.map((mod) => (
                 <PinnedStyles
@@ -327,33 +352,69 @@ export function pinnedModules(doc: Document, outputId: ModuleId, stylesId: Modul
     );
 }
 
-export function itemName(doc: Document, item: LinearItem): string {
-    if (item.kind === 'block') return doc.findGroup(item.groupId)?.title ?? 'Block';
+export function itemName(doc: Document, item: LinearItem, t: Translate): string {
+    if (item.kind === 'block') return doc.findGroup(item.groupId)?.title ?? t('itemKinds.block');
     const mod = doc.findModule(item.moduleId);
-    return mod ? moduleName(mod) : 'Module';
+    return mod ? moduleName(mod, t) : t('itemKinds.module');
 }
 
-function moduleName(mod: AnyModule): string {
-    return mod.title || defaultName(mod);
+function moduleName(mod: AnyModule, t: Translate): string {
+    return mod.title || defaultName(mod, t);
 }
 
 /** What a module is called when it has no title of its own. */
-function defaultName(mod: AnyModule): string {
+function defaultName(mod: AnyModule, t: Translate): string {
+    if (mod.plugin.id === 'source.shared-styles') {
+        return t('sharedStyles.allChapters');
+    }
+
     if (mod.plugin.id === 'source.text') {
         const language = (mod.data as { language?: string }).language;
-        if (language === 'css') return 'Styles';
+
+        if (language === 'css') return t('moduleDefaults.styles');
         if (language === 'html' || language === 'html-contenteditable' || language === 'text') {
-            return 'Text';
+            return t('moduleDefaults.text');
         }
     }
-    return mod.plugin.description(mod.data);
+
+    return (
+        moduleInstanceDescription(mod.plugin.id, mod.data, t) ?? mod.plugin.description(mod.data)
+    );
 }
 
-function kindLabel(doc: Document, item: LinearItem): string {
-    if (item.kind === 'block') return 'Block';
+function kindLabel(doc: Document, item: LinearItem, t: Translate): string {
+    if (item.kind === 'block') return t('itemKinds.block');
+
     const mod = doc.findModule(item.moduleId);
     if (!mod) return '';
-    if (isTransformModule(mod)) return 'Effect';
+
+    if (mod.plugin.id === 'source.shared-styles') {
+        return t('sharedStyles.allChapters');
+    }
+
+    if (isTransformModule(mod)) return t('itemKinds.effect');
+
+    const moduleKindKeys: Record<string, string> = {
+        'source.text': 'itemKinds.text',
+        'source.settings': 'itemKinds.settings',
+        'source.lesscss': 'itemKinds.lesscss',
+        'source.sass': 'itemKinds.sass',
+        'source.sass-module': 'itemKinds.sassModule',
+        'source.svelte': 'itemKinds.svelte',
+        'source.svelte-component': 'itemKinds.svelteComponent',
+        'source.file-data': 'itemKinds.fileData',
+        'source.file-data-url': 'itemKinds.fileDataUrl',
+        'source.external-url-data': 'itemKinds.externalUrlData',
+        'transform.style-inliner': 'itemKinds.styleInliner',
+        'transform.svg-to-background': 'itemKinds.svgToBackground',
+        'transform.svgo': 'itemKinds.svgo',
+        'transform.to-data-url': 'itemKinds.toDataUrl',
+        'transform.to-blob': 'itemKinds.toBlob',
+    };
+
+    const key = moduleKindKeys[mod.plugin.id];
+    if (key) return t(key);
+
     return Object.hasOwn(MODULES, mod.plugin.id) ? MODULES[mod.plugin.id].title : '';
 }
 
@@ -451,6 +512,7 @@ function ItemList({
     const list = useRef<HTMLOListElement>(null);
     const [drag, setDrag] = useState<DragState | null>(null);
     const [focusKey, setFocusKey] = useState<string | null>(null);
+    const { t } = useI18n();
 
     // Moving a card moves its handle in the page, which drops focus; put it back.
     useEffect(() => {
@@ -511,7 +573,7 @@ function ItemList({
                 style={drag ? { height: drag.listHeight } : undefined}
             >
                 {items.map((item, i) => {
-                    const name = itemName(document, item);
+                    const name = itemName(document, item, t);
                     const key = itemKey(item);
                     const offset = drag
                         ? drag.shift + (i === drag.index ? drag.dy : offsets!.get(i)!)
@@ -534,13 +596,16 @@ function ItemList({
                                     <>
                                         <button
                                             className="i-drag-handle"
-                                            aria-label={`Move “${name}”`}
-                                            title="Drag to move, or use the arrow keys"
+                                            aria-label={t('itemList.move', { name })}
+                                            title={t('itemList.dragTitle')}
                                             role="slider"
                                             aria-valuemin={1}
                                             aria-valuenow={i + 1}
                                             aria-valuemax={items.length}
-                                            aria-valuetext={`${i + 1} of ${items.length}`}
+                                            aria-valuetext={t('itemList.position', {
+                                                current: i + 1,
+                                                total: items.length,
+                                            })}
                                             onKeyDown={(e) => {
                                                 const delta = ['ArrowUp', 'ArrowLeft'].includes(
                                                     e.key
@@ -565,7 +630,7 @@ function ItemList({
                                         </button>
                                         <ActionMenu
                                             className="icon-button"
-                                            label={`${name} actions`}
+                                            label={t('itemList.actions', { name })}
                                             actions={actions(i, name)}
                                         />
                                     </>
@@ -600,6 +665,7 @@ function EditableName({
     const [draft, setDraft] = useState(value);
     const cancelled = useRef(false);
     const field = useRef<TextField>(null);
+    const { t } = useI18n();
     useEffect(() => {
         if (!editing) return;
         field.current?.focus();
@@ -612,7 +678,7 @@ function EditableName({
             <TextField
                 ref={field}
                 className={'i-name-field ' + className}
-                aria-label="Name"
+                aria-label={t('editableName.ariaLabel')}
                 placeholder={fallback}
                 value={draft}
                 onChange={setDraft}
@@ -636,7 +702,11 @@ function EditableName({
     return (
         <span className={'i-editable-name ' + className} onClick={start}>
             <span className="i-name-text">{shown}</span>
-            <button className="i-edit-icon" aria-label={`Rename “${shown}”`} onClick={start}>
+            <button
+                className="i-edit-icon"
+                aria-label={t('editableName.rename', { name: shown })}
+                onClick={start}
+            >
                 <EditIcon />
             </button>
         </span>
@@ -667,8 +737,9 @@ function ItemCard({
     const bodyId = useMemo(() => 'simple-item-' + Math.random().toString(36).slice(2), []);
     const mod = item.kind === 'module' ? document.findModule(item.moduleId) : undefined;
     const group = item.kind === 'block' ? document.findGroup(item.groupId) : undefined;
+    const { t } = useI18n();
     const transform = mod && isTransformModule(mod);
-    const kind = kindLabel(document, item);
+    const kind = kindLabel(document, item, t);
 
     return (
         <article
@@ -681,7 +752,7 @@ function ItemCard({
                     className="i-collapse"
                     aria-expanded={open}
                     aria-controls={bodyId}
-                    aria-label={open ? `Hide “${name}”` : `Show “${name}”`}
+                    aria-label={open ? t('itemCard.hide', { name }) : t('itemCard.show', { name })}
                     onClick={() => setOpen(!open)}
                 >
                     <LineIcon name={open ? 'down' : 'right'} />
@@ -690,18 +761,22 @@ function ItemCard({
                     <EditableName
                         className="i-name"
                         value={item.kind === 'block' ? group?.title ?? '' : mod?.title ?? ''}
-                        fallback={item.kind === 'block' ? 'Block' : mod ? defaultName(mod) : name}
+                        fallback={
+                            item.kind === 'block'
+                                ? t('itemKinds.block')
+                                : mod
+                                ? defaultName(mod, t)
+                                : name
+                        }
                         onRename={onRename}
                     />
-                    {kind !== name ? <span className="i-kind">{kind}</span> : null}
+                    {kind && kind !== name ? <span className="i-kind">{kind}</span> : null}
                     {sharing && !folded ? <SharedWith sharing={sharing} /> : null}
                 </div>
                 <div className="i-controls">{controls}</div>
             </header>
             {transform && !folded ? (
-                <p className="i-effect-note">
-                    Applies to everything above it, up to the previous effect.
-                </p>
+                <p className="i-effect-note">{t('itemCard.effectNote')}</p>
             ) : null}
             <div className="i-body" id={bodyId} hidden={!open || folded}>
                 {mod ? (
@@ -729,9 +804,13 @@ interface Sharing {
 
 /** "Also in chapter 4", which opens what can be done about it. */
 function SharedWith({ sharing: { label, others, separate } }: { sharing: Sharing }) {
+    const { t } = useI18n();
     const button = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
-    const names = `${label}${others.length > 1 ? 's' : ''} ${listNumbers(others)}`;
+    const names = t(others.length > 1 ? 'simpleEditor.parts.many' : 'simpleEditor.parts.one', {
+        label,
+        numbers: listNumbers(others, t),
+    });
     return (
         <>
             <button
@@ -742,22 +821,26 @@ function SharedWith({ sharing: { label, others, separate } }: { sharing: Sharing
                 aria-expanded={open}
                 onClick={() => setOpen(true)}
             >
-                Also in {names}
+                {t('simpleEditor.alsoIn', { names })}
             </button>
             <DirPopover
                 portal
                 shade={false}
                 anchor={button.current}
                 anchorBias="corner"
-                label={`Shared with ${names}`}
+                label={t('simpleEditor.sharedWith', { names })}
                 open={open}
                 onClose={() => setOpen(false)}
             >
                 <div className="shared-section">
-                    <h3>Shared with {names}</h3>
+                    <h3>{t('simpleEditor.sharedWith', { names })}</h3>
                     <p>
-                        Edits here change {others.length > 1 ? `all ${others.length + 1}` : 'both'}{' '}
-                        {label}s.
+                        {others.length > 1
+                            ? t('simpleEditor.sharedEditsAll', {
+                                  count: others.length + 1,
+                                  label,
+                              })
+                            : t('simpleEditor.sharedEditsBoth', { label })}
                     </p>
                     <button
                         type="button"
@@ -768,7 +851,7 @@ function SharedWith({ sharing: { label, others, separate } }: { sharing: Sharing
                         }}
                     >
                         <LineIcon name="copy" />
-                        Make a separate copy here
+                        {t('simpleEditor.makeSeparate')}
                     </button>
                     {others.map((other) => (
                         <button
@@ -780,7 +863,7 @@ function SharedWith({ sharing: { label, others, separate } }: { sharing: Sharing
                                 other.open();
                             }}
                         >
-                            Open {label} {other.number}
+                            {t('simpleEditor.openPart', { label, number: other.number })}
                         </button>
                     ))}
                 </div>
@@ -790,10 +873,12 @@ function SharedWith({ sharing: { label, others, separate } }: { sharing: Sharing
 }
 
 /** "4", "2 and 4", "2, 3 and 4". */
-function listNumbers(others: { number: number }[]): string {
+function listNumbers(others: { number: number }[], t: Translate): string {
     const numbers = others.map(({ number }) => number);
     const last = numbers.pop();
-    return numbers.length ? `${numbers.join(', ')} and ${last}` : String(last);
+    return numbers.length
+        ? t('simpleEditor.listJoin', { items: numbers.join(', '), last: String(last) })
+        : String(last);
 }
 
 /** A block: its inputs up front, everything else folded under "Customize". */
@@ -816,6 +901,7 @@ export function BlockBody({
         .filter((id) => !inputIds.has(id))
         .map((id) => document.findModule(id))
         .filter((mod): mod is AnyModule => !!mod);
+    const { t } = useI18n();
 
     return (
         <div className="i-block">
@@ -825,7 +911,7 @@ export function BlockBody({
                         <h4>
                             <EditableName
                                 value={label}
-                                fallback={moduleName(module)}
+                                fallback={moduleName(module, t)}
                                 onRename={(name) =>
                                     setInputs(
                                         (group.inputs ?? []).map((i) =>
@@ -837,14 +923,14 @@ export function BlockBody({
                         </h4>
                         <button
                             className="i-fold"
-                            title="Move this into Customize"
+                            title={t('blockBody.moveToCustomize')}
                             onClick={() =>
                                 setInputs(
                                     (group.inputs ?? []).filter((i) => i.moduleId !== module.id)
                                 )
                             }
                         >
-                            fold away
+                            {t('blockBody.foldAway')}
                         </button>
                     </div>
                     {module.plugin.id === 'source.settings' ? (
@@ -867,16 +953,14 @@ export function BlockBody({
             ))}
             {rest.length ? (
                 <details className="i-customize">
-                    <summary>
-                        Customize ({rest.length} {rest.length === 1 ? 'part' : 'parts'})
-                    </summary>
+                    <summary>{t('blockBody.customizeCount', { count: rest.length })}</summary>
                     {rest.map((mod) => (
                         <div className="i-input" key={mod.id}>
                             <div className="i-input-header">
                                 <h4>
                                     <EditableName
                                         value={mod.title}
-                                        fallback={defaultName(mod)}
+                                        fallback={defaultName(mod, t)}
                                         onRename={(name) => {
                                             const renamed = mod.shallowClone();
                                             renamed.title = name;
@@ -886,7 +970,7 @@ export function BlockBody({
                                 </h4>
                                 <button
                                     className="i-fold"
-                                    title="Show this above Customize, where it's always in view"
+                                    title={t('blockBody.showAbove')}
                                     onClick={() =>
                                         setInputs([
                                             ...(group.inputs ?? []),
@@ -894,7 +978,7 @@ export function BlockBody({
                                         ])
                                     }
                                 >
-                                    show up front
+                                    {t('blockBody.showUpFront')}
                                 </button>
                             </div>
                             <ModuleEditor
@@ -921,8 +1005,9 @@ function PinnedStyles({
     partLabel: string;
     userData?: UserData;
 }) {
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
-    const name = module.title || moduleDescription(document, module, partLabel);
+    const name = module.title || moduleDescription(document, module, partLabel, t);
     return (
         <article className="simple-item is-pinned" aria-label={name} data-modules={module.id}>
             <header className="i-header">
@@ -935,7 +1020,7 @@ function PinnedStyles({
                     <span className="i-name">
                         <span className="i-name-text">{name}</span>
                     </span>
-                    <span className="i-kind">Styles</span>
+                    <span className="i-kind">{t('pinnedStyles.label')}</span>
                 </button>
             </header>
             {open ? (
@@ -970,6 +1055,7 @@ export function AddMenu({
     anchorBias?: 'above' | 'below' | 'left' | 'right';
     compact?: boolean;
 }) {
+    const { t, locale } = useI18n();
     const button = useRef<HTMLButtonElement>(null);
     const searchRef = useRef<HTMLInputElement>(null);
     const [open, setOpen] = useState(false);
@@ -977,6 +1063,10 @@ export function AddMenu({
     const [allTypes, setAllTypes] = useState(false);
     const library = open ? listLibraryGroups() : [];
     const examples = useExamples(open);
+    const exampleGroups = useMemo(
+        () => (examples ? examples.getExampleGroups(locale, t) : []),
+        [examples, locale, t]
+    );
 
     useEffect(() => {
         if (open) setQuery('');
@@ -1002,7 +1092,7 @@ export function AddMenu({
                 onAdd({ kind: 'block', groupId: group.id }, { modules, groups: [group] });
             }
         } catch (error) {
-            showAlert((error as Error).message, { title: 'Couldn’t add the block' });
+            showAlert((error as Error).message, { title: t('addMenu.addBlockError') });
         }
     };
 
@@ -1013,30 +1103,74 @@ export function AddMenu({
     const writeEntries = [
         {
             key: 'text',
-            title: 'Text',
-            description: 'Your writing, with formatting.',
-            keywords: 'prose rich paragraph writing',
+            title: t('addMenu.text'),
+            description: t('addMenu.textDescription'),
+            keywords: 'prose rich paragraph writing текст проза абзац письмо',
             onClick: () => addText('html-contenteditable'),
         },
         {
             key: 'styles',
-            title: 'Styles',
-            description: 'CSS for this chapter.',
-            keywords: 'css workskin stylesheet',
+            title: t('addMenu.styles'),
+            description: t('addMenu.stylesDescription'),
+            keywords: 'css workskin stylesheet стили оформление таблица стилей',
             onClick: () => addText('css'),
         },
     ].filter((entry) => matches(entry.title, entry.description, entry.keywords));
 
-    const libraryEntries = library.filter((entry) => matches(entry.file.title, 'my groups'));
-    const blockEntries = (examples?.EXAMPLE_GROUPS ?? []).filter((file) =>
-        matches(file.title, 'blocks templates')
+    const libraryEntries = library.filter((entry) =>
+        matches(entry.file.title, t('addMenu.myGroups'), 'my groups')
+    );
+    const blockTitleKeys = {
+        'Text messages': 'addMenu.blockTextMessages',
+        'Group chat': 'addMenu.blockGroupChat',
+        'Email correspondence': 'addMenu.blockEmailCorrespondence',
+        'Personal letter': 'addMenu.blockPersonalLetter',
+        'Journal entries': 'addMenu.blockJournalEntries',
+        'Newspaper clipping': 'addMenu.blockNewspaperClipping',
+        'Case file': 'addMenu.blockCaseFile',
+        'Social feed': 'addMenu.blockSocialFeed',
+        'Recording transcript': 'addMenu.blockRecordingTranscript',
+        'Terminal log': 'addMenu.blockTerminalLog',
+        'Poetry and lyrics': 'addMenu.blockPoetryAndLyrics',
+        'Chapter opening & scene breaks': 'addMenu.blockChapterOpening',
+        'Linked footnotes': 'addMenu.blockLinkedFootnotes',
+        'Collapsible extras': 'addMenu.blockCollapsibleExtras',
+        'Text message thread': 'addMenu.blockTextMessageThread',
+        Letter: 'addMenu.blockLetter',
+        'Chat log': 'addMenu.blockChatLog',
+    } as const;
+
+    const getBlockTitle = (file: typeof exampleGroups[number]) => {
+        const originalTitle = file.title.replace(/^AO3 · /, '');
+        const key = blockTitleKeys[originalTitle as keyof typeof blockTitleKeys];
+
+        return key ? t(key) : originalTitle;
+    };
+
+    const blockEntries = exampleGroups.filter((file) =>
+        matches(
+            file.title,
+            file.title.replace(/^AO3 · /, ''),
+            getBlockTitle(file),
+            'blocks templates'
+        )
     );
     const filteredMirrors = mirrorChoices.filter((choice) =>
-        matches(choice.title, choice.description, 'mirror chapter')
+        matches(
+            choice.title,
+            choice.description,
+            t('addMenu.mirror'),
+            'mirror chapter',
+            'из других глав зеркало главы'
+        )
     );
     const showMore = matches(
-        'Other module types…',
-        'Sass, Svelte, effects and more.',
+        t('addMenu.otherModuleTypes'),
+        'Other module types',
+        'другие типы модулей',
+        t('addMenu.moreDescription'),
+        'Sass, Svelte, effects and more',
+        'Sass Svelte эффекты',
         'less html raw code transform'
     );
     const hasMatches =
@@ -1058,7 +1192,7 @@ export function AddMenu({
                 aria-expanded={open}
                 onClick={() => setOpen((v) => !v)}
             >
-                {buttonLabel}
+                {buttonLabel ?? `+ ${t('addMenu.add')}`}
             </button>
             <DirPopover
                 portal
@@ -1071,14 +1205,14 @@ export function AddMenu({
                     <div
                         className={'simple-add-menu' + (compact ? ' is-compact' : '')}
                         role="menu"
-                        aria-label="Add"
+                        aria-label={t('addMenu.add')}
                     >
                         <div className="i-search">
                             <input
                                 ref={searchRef}
                                 type="search"
-                                placeholder="Search blocks & modules…"
-                                aria-label="Search blocks and modules"
+                                placeholder={t('addMenu.searchPlaceholder')}
+                                aria-label={t('addMenu.searchLabel')}
                                 value={query}
                                 onChange={(e) => setQuery(e.target.value)}
                             />
@@ -1086,7 +1220,7 @@ export function AddMenu({
                         <div className="i-list">
                             {writeEntries.length ? (
                                 <>
-                                    <h3>Write</h3>
+                                    <h3>{t('addMenu.write')}</h3>
                                     {writeEntries.map((entry) => (
                                         <AddEntry
                                             key={entry.key}
@@ -1099,7 +1233,7 @@ export function AddMenu({
                             ) : null}
                             {libraryEntries.length ? (
                                 <>
-                                    <h3>My groups</h3>
+                                    <h3>{t('addMenu.myGroups')}</h3>
                                     {libraryEntries.map((entry) => (
                                         <AddEntry
                                             key={entry.id}
@@ -1111,11 +1245,11 @@ export function AddMenu({
                             ) : null}
                             {blockEntries.length ? (
                                 <>
-                                    <h3>Blocks</h3>
+                                    <h3>{t('addMenu.blocks')}</h3>
                                     {blockEntries.map((file) => (
                                         <AddEntry
                                             key={file.title}
-                                            title={file.title}
+                                            title={getBlockTitle(file)}
                                             onClick={() => addGroup(file)}
                                         />
                                     ))}
@@ -1123,7 +1257,7 @@ export function AddMenu({
                             ) : null}
                             {filteredMirrors.length ? (
                                 <>
-                                    <h3>Mirror from other chapters</h3>
+                                    <h3>{t('addMenu.mirror')}</h3>
                                     {filteredMirrors.map((choice, i) => (
                                         <AddEntry
                                             key={i}
@@ -1139,10 +1273,10 @@ export function AddMenu({
                             ) : null}
                             {showMore ? (
                                 <>
-                                    <h3>More</h3>
+                                    <h3>{t('addMenu.more')}</h3>
                                     <AddEntry
-                                        title="Other module types…"
-                                        description="Sass, Svelte, effects and more."
+                                        title={t('addMenu.otherModuleTypes')}
+                                        description={t('addMenu.moreDescription')}
                                         onClick={() => {
                                             setOpen(false);
                                             setAllTypes(true);
@@ -1152,10 +1286,10 @@ export function AddMenu({
                             ) : null}
                             {!hasMatches ? (
                                 <div className="i-empty">
-                                    <p>No matching items.</p>
+                                    <p>{t('addMenu.noMatches')}</p>
                                     <AddEntry
-                                        title="Browse all module types…"
-                                        description="Sass, Svelte, effects and more."
+                                        title={t('addMenu.browseAll')}
+                                        description={t('addMenu.moreDescription')}
                                         onClick={() => {
                                             setOpen(false);
                                             setAllTypes(true);

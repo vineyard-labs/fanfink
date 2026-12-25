@@ -1,6 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DirPopover } from '../../uikit/dir-popover';
-import { ModuleCategory, MODULES } from '../../plugins';
+import {
+    ModuleCategory,
+    MODULES,
+    moduleTitle,
+    moduleDescription,
+} from '../../plugins';
 import { ModulePlugin, JsonValue } from '../../document';
 import { GroupFile } from '../../storage/group-file';
 import {
@@ -16,15 +21,16 @@ import { ActionMenu } from './action-menu';
 import { isCoarsePointer, useFocusWhenShown } from '../focus-when-shown';
 import './module-picker.css';
 import { showAlert, showConfirm } from '../dialogs';
+import { useI18n } from '../../i18n';
 
-const LOAD_FAILED = 'This couldn’t be loaded. Check your connection, then try again.';
+type Translate = ReturnType<typeof useI18n>['t'];
 
 /** The categories module types are listed under, in order. */
-const MODULE_CATEGORIES: Record<ModuleCategory, string> = {
-    writing: 'Writing',
-    styles: 'Styles',
-    media: 'Files and images',
-    advanced: 'Advanced',
+const MODULE_CATEGORY_KEYS: Record<ModuleCategory, string> = {
+    writing: 'modulePicker.categories.writing',
+    styles: 'modulePicker.categories.styles',
+    media: 'modulePicker.categories.media',
+    advanced: 'modulePicker.categories.advanced',
 };
 
 const MODULE_IDS = Object.keys(MODULES).filter((id) => !MODULES[id].managed);
@@ -36,6 +42,7 @@ const categoryOf = (id: string): ModuleCategory => MODULES[id].category ?? 'adva
  * built-in templates, and importing a group file, so the first level stays short.
  */
 export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: ModulePicker.Props) {
+    const { t, locale } = useI18n();
     const [level, setLevel] = useState<'modules' | 'groups'>('modules');
     const [query, setQuery] = useState('');
     /** The module type being fetched; its code is loaded on first use. */
@@ -43,6 +50,10 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
     const [failed, setFailed] = useState<string | null>(null);
     const library = useLibraryGroups();
     const examples = useExamples(open);
+    const exampleGroups = useMemo(
+        () => (examples ? examples.getExampleGroups(locale, t) : null),
+        [examples, locale, t]
+    );
     const container = useRef<HTMLDivElement | null>(null);
     const search = useRef<HTMLInputElement | null>(null);
     const isOpen = useRef(open);
@@ -69,7 +80,11 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
         } catch (error) {
             console.error('could not load module ' + id, error);
             if (isOpen.current) setFailed(id);
-            else void showAlert(LOAD_FAILED, { title: `Couldn’t add ${MODULES[id].title}` });
+            else {
+                void showAlert(t('modulePicker.loadFailed'), {
+                    title: t('modulePicker.couldNotAdd', { title: moduleTitle(id, t) }),
+                });
+            }
             return;
         } finally {
             setLoading(null);
@@ -82,18 +97,20 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
         try {
             await onPickGroup?.(file);
         } catch (error) {
-            showAlert((error as Error).message, { title: 'Couldn’t add the group' });
+            showAlert((error as Error).message, {
+                title: t('modulePicker.couldNotAddGroup'),
+            });
         }
     };
 
     const moduleRow = (id: string) => (
         <Item
             key={id}
-            title={MODULES[id].title}
-            description={MODULES[id].description}
+            title={moduleTitle(id, t)}
+            description={moduleDescription(id, t)}
             busy={loading === id}
             disabled={loading !== null && loading !== id}
-            error={failed === id ? LOAD_FAILED : undefined}
+            error={failed === id ? t('modulePicker.loadFailed') : undefined}
             onPick={() => void pickModule(id)}
         />
     );
@@ -116,32 +133,45 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
         contents = (
             <GroupsLevel
                 library={library}
+                examples={examples}
+                exampleGroups={exampleGroups}
+                t={t}
                 onBack={() => setLevel('modules')}
                 onPick={(file) => void pickGroup(file)}
             />
         );
     } else if (needle) {
         const modules = MODULE_IDS.filter((id) =>
-            matches(MODULES[id].title, MODULES[id].description, MODULE_CATEGORIES[categoryOf(id)])
+            matches(
+                moduleTitle(id, t),
+                moduleDescription(id, t),
+                t(MODULE_CATEGORY_KEYS[categoryOf(id)])
+            )
         );
         const saved = onPickGroup ? library.filter((entry) => matches(entry.file.title)) : [];
         const templates = onPickGroup
-            ? (examples?.EXAMPLE_GROUPS ?? []).filter((file) =>
+            ? (exampleGroups ?? []).filter((file) =>
                   matches(file.title, examples?.exampleGroupDescription(file))
               )
             : [];
         contents = (
             <>
                 {modules.map(moduleRow)}
-                {saved.length > 0 && <h3 className="i-section">My groups</h3>}
-                {saved.map((entry) => groupRow(entry.file, entry.id, moduleCount(entry.file)))}
-                {templates.length > 0 && <h3 className="i-section">Templates</h3>}
+                {saved.length > 0 && (
+                    <h3 className="i-section">{t('modulePicker.myGroups')}</h3>
+                )}
+                {saved.map((entry) =>
+                    groupRow(entry.file, entry.id, moduleCount(entry.file, t))
+                )}
+                {templates.length > 0 && (
+                    <h3 className="i-section">{t('modulePicker.templates')}</h3>
+                )}
                 {templates.map((file) =>
-                    groupRow(file, file.title, templateDescription(file, examples))
+                    groupRow(file, file.title, templateDescription(file, examples, t))
                 )}
                 {!modules.length && !saved.length && !templates.length && (
                     <p className="i-empty" role="status">
-                        Nothing matches “{query.trim()}”.
+                        {t('modulePicker.nothingMatches', { query: query.trim() })}
                     </p>
                 )}
             </>
@@ -151,19 +181,19 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
             <>
                 {onPickGroup && (
                     <Item
-                        title="Groups and templates"
-                        description="Ready-made letters, chats and AO3 work skins, and groups you saved."
+                        title={t('modulePicker.groupsAndTemplates')}
+                        description={t('modulePicker.groupsAndTemplatesDescription')}
                         opensLevel
                         disabled={loading !== null}
                         onPick={() => setLevel('groups')}
                     />
                 )}
-                {(Object.keys(MODULE_CATEGORIES) as ModuleCategory[]).map((category) => {
+                {(Object.keys(MODULE_CATEGORY_KEYS) as ModuleCategory[]).map((category) => {
                     const ids = MODULE_IDS.filter((id) => categoryOf(id) === category);
                     if (!ids.length) return null;
                     return (
-                        <section key={category} aria-label={MODULE_CATEGORIES[category]}>
-                            <h3 className="i-section">{MODULE_CATEGORIES[category]}</h3>
+                        <section key={category} aria-label={t(MODULE_CATEGORY_KEYS[category])}>
+                            <h3 className="i-section">{t(MODULE_CATEGORY_KEYS[category])}</h3>
                             {ids.map(moduleRow)}
                         </section>
                     );
@@ -210,9 +240,15 @@ export function ModulePicker({ open, anchor, onClose, onPick, onPickGroup }: Mod
                         <input
                             type="search"
                             placeholder={
-                                onPickGroup ? 'Search nodes and templates' : 'Search nodes'
+                                onPickGroup
+                                    ? t('modulePicker.searchNodesAndTemplates')
+                                    : t('modulePicker.searchNodes')
                             }
-                            aria-label={onPickGroup ? 'Search nodes and templates' : 'Search nodes'}
+                            aria-label={
+                                onPickGroup
+                                    ? t('modulePicker.searchNodesAndTemplates')
+                                    : t('modulePicker.searchNodes')
+                            }
                             autoComplete="off"
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
@@ -245,29 +281,37 @@ function useLibraryGroups(): LibraryGroup[] {
     return groups;
 }
 
-const moduleCount = (file: GroupFile) =>
-    file.modules.length === 1 ? '1 module' : `${file.modules.length} modules`;
+const moduleCount = (file: GroupFile, t: Translate) =>
+    t('modulePicker.moduleCount', { count: file.modules.length });
 
-const templateDescription = (file: GroupFile, examples: ReturnType<typeof useExamples>) =>
-    examples?.exampleGroupDescription(file) ?? moduleCount(file);
+const templateDescription = (
+    file: GroupFile,
+    examples: ReturnType<typeof useExamples>,
+    t: Translate
+) => examples?.exampleGroupDescription(file) ?? moduleCount(file, t);
 
 function GroupsLevel({
     library,
+    examples,
+    exampleGroups,
+    t,
     onBack,
     onPick,
 }: {
     library: LibraryGroup[];
+    examples: ReturnType<typeof useExamples>;
+    exampleGroups: GroupFile[] | null;
+    t: Translate;
     onBack: () => void;
     onPick: (f: GroupFile) => void;
 }) {
-    const examples = useExamples(true);
     return (
         <>
             <div className="i-level-header">
-                <button className="i-back" onClick={onBack} aria-label="Back to all nodes">
+                <button className="i-back" onClick={onBack} aria-label={t('modulePicker.backToAllNodes')}>
                     ‹
                 </button>
-                <h2>Groups and templates</h2>
+                <h2>{t('modulePicker.groupsAndTemplates')}</h2>
                 <button
                     className="i-import"
                     onClick={async () => {
@@ -276,51 +320,54 @@ function GroupsLevel({
                             if (file) onPick(file);
                         } catch (error) {
                             showAlert((error as Error).message, {
-                                title: 'Couldn’t add the group',
+                                title: t('modulePicker.couldNotAddGroup'),
                             });
                         }
                     }}
                 >
-                    Import file…
+                    {t('modulePicker.importFile')}
                 </button>
             </div>
-            <h3 className="i-section">My groups</h3>
+            <h3 className="i-section">{t('modulePicker.myGroups')}</h3>
             {!library.length && (
                 <p className="i-empty">
-                    Save a group from its ⋯ menu in the graph to reuse it in any work.
+                    {t('modulePicker.emptyGroups')}
                 </p>
             )}
             {library.map((entry, i) => (
                 <Item
                     key={entry.id}
                     title={entry.file.title}
-                    description={moduleCount(entry.file)}
+                    description={templateDescription(entry.file, examples, t)}
                     onPick={() => onPick(entry.file)}
                     menu={
                         <ActionMenu
-                            label={`${entry.file.title} options`}
+                            label={t('modulePicker.groupOptions', { title: entry.file.title })}
                             actions={[
                                 {
-                                    label: 'Move up',
+                                    label: t('modulePicker.moveUp'),
                                     disabled: i === 0,
                                     run: () => moveLibraryGroup(entry.id, i - 1),
                                 },
                                 {
-                                    label: 'Move down',
+                                    label: t('modulePicker.moveDown'),
                                     disabled: i === library.length - 1,
                                     run: () => moveLibraryGroup(entry.id, i + 1),
                                 },
                                 {
-                                    label: 'Export to file…',
+                                    label: t('modulePicker.exportFile'),
                                     run: () => downloadGroupFile(entry.file),
                                 },
                                 {
-                                    label: 'Remove from my groups',
+                                    label: t('modulePicker.removeFromMyGroups'),
                                     danger: true,
                                     run: () => {
                                         return showConfirm(
-                                            `Remove “${entry.file.title}” from My groups? Works that use it keep their copy.`,
-                                            { confirmLabel: 'Remove', danger: true }
+                                            t('modulePicker.confirmRemoveGroup', { title: entry.file.title }),
+                                            {
+                                                confirmLabel: t('modulePicker.remove'),
+                                                danger: true,
+                                            }
                                         ).then((yes) => yes && removeLibraryGroup(entry.id));
                                     },
                                 },
@@ -329,18 +376,18 @@ function GroupsLevel({
                     }
                 />
             ))}
-            <h3 className="i-section">Templates</h3>
-            <p className="i-empty">Ready-made pieces to add to this work, then make your own.</p>
-            {!examples && (
+            <h3 className="i-section">{t('modulePicker.templates')}</h3>
+            <p className="i-empty">{t('modulePicker.templatesDescription')}</p>
+            {!exampleGroups && (
                 <p className="i-empty" role="status">
-                    Loading templates…
+                    {t('modulePicker.loadingTemplates')}
                 </p>
             )}
-            {examples?.EXAMPLE_GROUPS.map((file) => (
+            {exampleGroups?.map((file) => (
                 <Item
                     key={file.title}
                     title={file.title}
-                    description={templateDescription(file, examples)}
+                    description={templateDescription(file, examples, t)}
                     onPick={() => onPick(file)}
                 />
             ))}
@@ -372,11 +419,12 @@ function Item({
     error?: string;
 }) {
     const titleId = useId();
+    const { t } = useI18n();
 
-    let buttonLabel = `Add ${title}`;
-    if (opensLevel) buttonLabel = `Show ${title}`;
-    else if (busy) buttonLabel = `Adding ${title}…`;
-    else if (error) buttonLabel = `Try adding ${title} again`;
+    let buttonLabel = t('modulePicker.item.add', { title });
+    if (opensLevel) buttonLabel = t('modulePicker.item.show', { title });
+    else if (busy) buttonLabel = t('modulePicker.item.adding', { title });
+    else if (error) buttonLabel = t('modulePicker.item.tryAgain', { title });
 
     return (
         <div

@@ -63,9 +63,21 @@ export function createProfileTarget(
     const renderQuietly = (content: string) => render(content, () => {}).root.innerHTML;
 
     const exportActions: SiteTargetExportAction[] = [
-        { id: 'copy-html', label: 'Copy HTML', outputId: 'html' },
+        {
+            id: 'copy-html',
+            label: 'Copy HTML',
+            labelKey: 'exportActions.copyHtml',
+            outputId: 'html',
+        },
         ...(profile.delivery === 'shared-stylesheet'
-            ? [{ id: 'copy-css', label: 'Copy stylesheet', outputId: 'css' }]
+            ? [
+                  {
+                      id: 'copy-css',
+                      label: 'Copy stylesheet',
+                      labelKey: 'exportActions.copyStylesheet',
+                      outputId: 'css',
+                  },
+              ]
             : []),
     ];
 
@@ -145,10 +157,19 @@ export function createProfileTarget(
         outputs: [
             { id: 'html', label: 'HTML', typeId: 'text/html', scope: 'part' },
             ...(profile.delivery === 'shared-stylesheet'
-                ? [{ id: 'css', label: 'Stylesheet', typeId: 'text/css', scope: 'work' as const }]
+                ? [
+                      {
+                          id: 'css',
+                          label: 'Stylesheet',
+                          labelKey: 'profileTarget.stylesheet',
+                          typeId: 'text/css',
+                          scope: 'work' as const,
+                      },
+                  ]
                 : []),
         ],
         partLabel: profile.partLabel,
+        ...(profile.partLabel === DEFAULT_PART_LABEL ? POST_LABEL_KEYS : {}),
         ...(profile.partMaxChars ? { partMaxChars: profile.partMaxChars } : {}),
         previewCssScope: '.p-prose',
         export: exportWork,
@@ -158,6 +179,15 @@ export function createProfileTarget(
         outputMascot: extension.mascot ?? { awake: MASCOT, asleep: MASCOT },
     };
 }
+
+/** The label a site has unless its profile names its parts itself; only this one is translated. */
+const DEFAULT_PART_LABEL = 'Post';
+const POST_LABEL_KEYS = {
+    partLabelKey: 'cohost.partLabel',
+    partLabelPluralKey: 'cohost.partLabelPlural',
+    partLabelGenitiveKey: 'cohost.partLabelGenitive',
+    partLabelAccusativeKey: 'cohost.partLabelAccusative',
+};
 
 function toSanitizeConfig(profile: TargetProfile, keepClasses: boolean): SanitizeConfig {
     const { all = [], ...byTag } = profile.attributes;

@@ -1,4 +1,5 @@
 import React, { Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../../i18n';
 import { RenderContext } from '../../render-context';
 import { scopeCss } from '../../../targets/delivery/scope-css';
 import { partScopeClass } from '../../../targets/delivery/shared-stylesheet';
@@ -67,6 +68,7 @@ function LiveRenderedProse({
     readMore: boolean;
     onReadMoreChange: (r: boolean) => void;
 }) {
+    const { t } = useI18n();
     return (
         <Fragment>
             <div
@@ -79,7 +81,7 @@ function LiveRenderedProse({
             </div>
             {rendered.expandedLength ? (
                 <a className="prose-read-more" onClick={() => onReadMoreChange(!readMore)}>
-                    {readMore ? 'read less' : 'read more'}
+                    {readMore ? t('postPreview.readLess') : t('postPreview.readMore')}
                 </a>
             ) : null}
         </Fragment>
@@ -97,7 +99,9 @@ function useLiveRenderer<Config extends JsonValue>(
 
     useEffect(() => {
         if (!enabled || !plugin.loadLiveRenderer) return;
+
         let cancelled = false;
+
         const tryLoad = () => {
             void plugin.loadLiveRenderer?.().then(
                 (render) => {
@@ -107,8 +111,10 @@ function useLiveRenderer<Config extends JsonValue>(
                 () => {}
             );
         };
+
         if (navigator.onLine !== false) tryLoad();
         window.addEventListener('online', tryLoad);
+
         return () => {
             cancelled = true;
             window.removeEventListener('online', tryLoad);
@@ -118,8 +124,22 @@ function useLiveRenderer<Config extends JsonValue>(
     return renderer?.plugin === plugin && enabled ? renderer.render : null;
 }
 
-function getLiveRendererErrorMessage(rendered: any): React.ReactNode | null {
-    if (rendered?.props?.className === 'not-prose' && rendered?.props?.children?.type === 'p') {
+function getLiveRendererErrorMessage(
+    rendered: any,
+    t: ReturnType<typeof useI18n>['t']
+): React.ReactNode | null {
+    const paragraph = rendered?.props?.children;
+    if (rendered?.props?.className === 'not-prose' && paragraph?.type === 'p') {
+        if (
+            typeof paragraph.props?.children === 'string' &&
+            paragraph.props.children.includes('support embeds')
+        ) {
+            return React.cloneElement(
+                rendered,
+                {},
+                React.cloneElement(paragraph, {}, t('cohost.errors.embedsUnsupported'))
+            );
+        }
         return rendered;
     }
     return null;
@@ -150,6 +170,7 @@ function MarkdownRenderer<Config extends JsonValue>({
     onRender: () => void;
     onExportSource: (html: string) => void;
 }) {
+    const { t } = useI18n();
     const [rendered, setRendered] = useState<RenderResult | null>(null);
     const [error, setError] = useState<React.ReactNode | null>(null);
 
@@ -164,8 +185,8 @@ function MarkdownRenderer<Config extends JsonValue>({
                     if (renderId !== thisRenderId) return;
 
                     const error =
-                        getLiveRendererErrorMessage(result.initial) ||
-                        getLiveRendererErrorMessage(result.expanded);
+                        getLiveRendererErrorMessage(result.initial, t) ||
+                        getLiveRendererErrorMessage(result.expanded, t);
                     setError(error);
 
                     if (error) {
@@ -191,6 +212,7 @@ function MarkdownRenderer<Config extends JsonValue>({
 
     useEffect(() => {
         if (!triggerOnRender) return;
+
         // Serialize the accurate rendered HTML for export: the live renderer's full output
         // (initial + expanded, regardless of the read-more toggle) when it's active, else the
         // approximate fallback string.
@@ -424,6 +446,7 @@ export function PostPreview({
                 : [],
         [skinOutput, skinRecord, protectedClasses, work.parts, plugin.id]
     );
+
     const currentClasses = useMemo(
         () =>
             skinOutput && protectedClasses.length
@@ -435,6 +458,7 @@ export function PostPreview({
                 : new Set<string>(),
         [skinOutput, protectedClasses.length, exportResult]
     );
+
     const protectedStyles = useMemo(
         () =>
             skinOutput
@@ -622,7 +646,6 @@ export function PostPreview({
             ) : (
                 <div
                     className="prose-container p-prose-outer co-themed-box"
-                    // AO3 displays its own prose above; keep this copy only for diagnostics.
                     hidden={plugin.id === 'ao3'}
                     ref={proseContainer}
                     data-theme={darkTheme ? 'dark' : 'light'}
@@ -761,6 +784,7 @@ export function RenderConfigEditor({
 }) {
     const configButton = useRef<HTMLButtonElement>(null);
     const [configOpen, setConfigOpen] = useState(false);
+    const { t } = useI18n();
 
     const configItems = useMemo(() => buildConfigItems(plugin), [plugin]);
 
@@ -783,7 +807,8 @@ export function RenderConfigEditor({
         if (!v.short) continue;
         if (v.requiresLiveRenderer && !liveRendererActive) continue;
         const enabled = v.get(config);
-        const label = enabled ? v.short[1] : v.short[0];
+        const labelKey = enabled ? v.shortKeys?.[1] : v.shortKeys?.[0];
+        const label = labelKey ? t(labelKey) : enabled ? v.short[1] : v.short[0];
         if (!label) continue;
         items.push(
             <div className="config-preview-item" key={k}>
@@ -841,16 +866,17 @@ function RenderConfigPopover({
 }) {
     const renderContext = useContext(RenderContext);
     const baseId = useId();
+    const { t } = useI18n();
 
     return (
         <div className="i-config-contents">
-            <div className="i-config-title">Post Preview Settings</div>
+            <div className="i-config-title">{t('preview.settings.title')}</div>
             {!hasLiveRenderer && plugin.loadLiveRenderer && (
                 <div className="i-renderer-unavailable">
                     <div className="i-icon">
                         <PreviewRenderIcon />
                     </div>
-                    <div>{plugin.title} renderer unavailable</div>
+                    <div>{t('preview.settings.rendererUnavailable', { site: plugin.title })}</div>
                 </div>
             )}
             {Object.entries(configItems).map(([k, v]) => {
@@ -872,9 +898,13 @@ function RenderConfigPopover({
                                     }
                                 }}
                             />{' '}
-                            <label htmlFor={checkboxId}>{v.label}</label>
+                            <label htmlFor={checkboxId}>
+                                {v.labelKey ? t(v.labelKey) : v.label}
+                            </label>
                         </div>
-                        <div className="item-description">{v.description}</div>
+                        <div className="item-description">
+                            {v.descriptionKey ? t(v.descriptionKey) : v.description}
+                        </div>
                     </div>
                 );
             })}

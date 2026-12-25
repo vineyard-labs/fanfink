@@ -3,6 +3,7 @@ import { DirPopover } from '../../uikit/dir-popover';
 import { showAlert } from '../dialogs';
 import { useFocusWhenShown } from '../focus-when-shown';
 import './action-menu.css';
+import { useI18n } from '../../i18n';
 
 export interface MenuAction {
     label: string;
@@ -56,6 +57,7 @@ function Menu({
     onClose: () => void;
 }) {
     const menu = useRef<HTMLDivElement>(null);
+    const { t } = useI18n();
     useFocusWhenShown(open, () => {
         const items = enabledItems(menu.current);
         return items.find((item) => item.getAttribute('aria-checked') === 'true') ?? items[0];
@@ -106,7 +108,7 @@ function Menu({
                                 await action.run();
                             } catch (error) {
                                 showAlert(error instanceof Error ? error.message : String(error), {
-                                    title: 'Couldn’t complete the action',
+                                    title: t('actionMenu.errorTitle'),
                                 });
                             }
                         }}

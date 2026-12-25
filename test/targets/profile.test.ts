@@ -1,3 +1,4 @@
+import { t } from '../helpers/t';
 import { describe, expect, it } from 'vitest';
 import { createProfileTarget } from '../../src/targets/profile/target';
 import { newProfile, parseProfile, TargetProfile } from '../../src/targets/profile/types';
@@ -46,12 +47,12 @@ describe('profile editor fields', () => {
             removeContents: [],
             whitespaceElements: ['div'],
         };
-        expect(fromDraft(toDraft(profile))).toEqual(profile);
+        expect(fromDraft(toDraft(profile), t)).toEqual(profile);
     });
 
     it('keeps omitted advanced settings omitted', () => {
         const profile = newProfile('ordinary');
-        expect(fromDraft(toDraft(profile))).toEqual(profile);
+        expect(fromDraft(toDraft(profile), t)).toEqual(profile);
     });
 });
 
@@ -152,5 +153,17 @@ describe('a target built from a profile', () => {
         const { html, errors } = run(profile, '<p style="color:red">hi</p>', '.x { color: red; }');
         expect(html).toBe('<p>hi</p>');
         expect(errors).toEqual([{ id: 'styling-dropped', props: { count: 2 } }]);
+    });
+});
+
+describe('part label', () => {
+    it('is translated unless the profile names its parts itself', () => {
+        expect(createProfileTarget(newProfile('x'))).toMatchObject({
+            partLabel: 'Post',
+            partLabelKey: 'cohost.partLabel',
+        });
+        const custom = createProfileTarget({ ...newProfile('x'), partLabel: 'Entry' });
+        expect(custom.partLabel).toBe('Entry');
+        expect(custom.partLabelKey).toBeUndefined();
     });
 });

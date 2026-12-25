@@ -5,6 +5,7 @@ import { SiteTargetExportAction, SiteTargetExportOutput } from '../../../targets
 import { useFocusWhenShown } from '../../focus-when-shown';
 import { LineIcon } from '../icons';
 import './copy-to-clipboard-button.css';
+import { useI18n } from '../../../i18n';
 
 export function CopyToClipboardButton({
     action,
@@ -22,6 +23,8 @@ export function CopyToClipboardButton({
     disabled?: boolean;
     onCopied?: (outputId: string) => void;
 }) {
+    const { t } = useI18n();
+    const actionLabel = action.labelKey ? t(action.labelKey) : action.label;
     const [copied, setCopied] = useState(false);
     const [warnings, setWarnings] = useState<string[]>([]);
     const [warningsOpen, setWarningsOpen] = useState(false);
@@ -57,7 +60,7 @@ export function CopyToClipboardButton({
 
     const tryCopy = () => {
         const data = getData();
-        const warnings = action.getWarnings ? action.getWarnings(data) : [];
+        const warnings = action.getWarnings ? action.getWarnings(data, t) : [];
         setWarnings(warnings);
         if (warnings.length) {
             setWarningsOpen(true);
@@ -75,15 +78,15 @@ export function CopyToClipboardButton({
                 type="button"
                 disabled={disabled}
                 className={className + ' copy-to-clipboard' + (copied ? ' did-copy' : '')}
-                aria-label={iconOnly ? action.label : undefined}
-                title={iconOnly ? action.label : undefined}
+                aria-label={iconOnly ? actionLabel : undefined}
+                title={iconOnly ? actionLabel : undefined}
                 onClick={tryCopy}
             >
                 <LineIcon name={copied ? 'check' : 'copy'} />
-                {!iconOnly && (copied ? 'Copied' : action.label)}
+                {!iconOnly && (copied ? t('copyToClipboard.copiedShort') : actionLabel)}
             </button>
             <span className="uikit-visually-hidden" role="status">
-                {copied && 'Copied'}
+                {copied && t('copyToClipboard.copiedShort')}
             </span>
             <DirPopover
                 portal
@@ -104,7 +107,7 @@ export function CopyToClipboardButton({
                                 setWarningsOpen(false);
                             }}
                         >
-                            cancel
+                            {t('copyToClipboard.cancel')}
                         </Button>
                         <Button
                             run={() => {
@@ -112,7 +115,7 @@ export function CopyToClipboardButton({
                                 return copy();
                             }}
                         >
-                            copy anyway
+                            {t('copyToClipboard.copyAnyway')}
                         </Button>
                     </div>
                 </div>
@@ -125,13 +128,12 @@ export function CopyToClipboardButton({
             >
                 <div className="copy-to-clipboard-manual" role="alert">
                     <p className="i-explanation">
-                        Your browser didn’t let fanf.ink copy this for you. Select the text below
-                        and copy it yourself.
+                        {t('copyToClipboard.manualExplanation')}
                     </p>
                     <textarea
                         ref={manualText}
                         className="i-text"
-                        aria-label={`Text for “${action.label}”`}
+                        aria-label={t('copyToClipboard.textFor', { label: actionLabel })}
                         readOnly
                         value={manual ?? ''}
                         onFocus={(event) => event.target.select()}
@@ -145,10 +147,10 @@ export function CopyToClipboardButton({
                                 manualText.current?.select();
                             }}
                         >
-                            select all
+                            {t('copyToClipboard.selectAll')}
                         </Button>
                         <Button primary run={() => setManual(null)}>
-                            done
+                            {t('copyToClipboard.done')}
                         </Button>
                     </div>
                 </div>

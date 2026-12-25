@@ -6,6 +6,7 @@ import { LineIcon } from './components/icons';
 import { SaveStatus } from './components/save-recovery';
 import { EditorView, EditorViewSwitch } from './editor-view';
 import { openHelp } from './help-content';
+import { useI18n } from '../i18n';
 import type { ShellSlotName } from './shell';
 import './title-bar.css';
 
@@ -48,8 +49,9 @@ interface Props {
  * open chapter and Post, with the rest in a menu.
  */
 export function TitleBar(props: Props) {
+    const { t } = useI18n();
     const { compact, sidebarOpen, tabs, onNew, view, work, memoryOnly, slotRef } = props;
-    const sidebarLabel = sidebarOpen ? 'Close Works and settings' : 'Open Works and settings';
+    const sidebarLabel = sidebarOpen ? t('sidebar.hide') : t('sidebar.show');
     const sidebarToggle = (
         <button
             type="button"
@@ -66,10 +68,10 @@ export function TitleBar(props: Props) {
 
     if (compact) {
         return (
-            <header className="title-bar is-compact" role="toolbar" aria-label="Work">
+            <header className="title-bar is-compact" role="toolbar" aria-label={t('titleBar.work')}>
                 {sidebarToggle}
                 {/* apart, or replacing the words would take what the editor put in the slot along */}
-                {!work && <div className="i-chapter">No work open</div>}
+                {!work && <div className="i-chapter">{t('titleBar.noWorkOpen')}</div>}
                 <div className="i-chapter" ref={slotRef('chapterTitle')} hidden={!work} />
                 <PhoneMenu {...props} />
                 <div className="i-post" ref={slotRef('post')} />
@@ -78,10 +80,10 @@ export function TitleBar(props: Props) {
     }
 
     return (
-        <header className="title-bar" role="toolbar" aria-label="Work">
+        <header className="title-bar" role="toolbar" aria-label={t('titleBar.work')}>
             <div className="i-start">
                 {sidebarToggle}
-                <div className="application-tabs" role="tablist" aria-label="Open works">
+                <div className="application-tabs" role="tablist" aria-label={t('titleBar.openWorks')}>
                     {tabs.map((tab) => (
                         <WorkTab key={tab.id ?? 'virtual'} tab={tab} />
                     ))}
@@ -89,8 +91,8 @@ export function TitleBar(props: Props) {
                 <button
                     type="button"
                     className="icon-button"
-                    aria-label="New work"
-                    title="New work"
+                    aria-label={t('sidebar.newWork')}
+                    title={t('sidebar.newWork')}
                     onClick={onNew}
                 >
                     <LineIcon name="plus" />
@@ -102,8 +104,8 @@ export function TitleBar(props: Props) {
                 <button
                     type="button"
                     className="icon-button"
-                    aria-label="Undo"
-                    title="Undo"
+                    aria-label={t('toolbar.undo')}
+                    title={t('toolbar.undo')}
                     disabled={!work?.canUndo}
                     onClick={() => work?.undo()}
                 >
@@ -112,8 +114,8 @@ export function TitleBar(props: Props) {
                 <button
                     type="button"
                     className="icon-button"
-                    aria-label="Redo"
-                    title="Redo"
+                    aria-label={t('toolbar.redo')}
+                    title={t('toolbar.redo')}
                     disabled={!work?.canRedo}
                     onClick={() => work?.redo()}
                 >
@@ -133,6 +135,7 @@ export function TitleBar(props: Props) {
 }
 
 function WorkTab({ tab }: { tab: TitleBarTab }) {
+    const { t } = useI18n();
     const controlsId = tab.id ? `application-tab-doc-${tab.id}` : 'application-tab-virtual';
     return (
         <div
@@ -160,8 +163,8 @@ function WorkTab({ tab }: { tab: TitleBarTab }) {
                     tab.close();
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
-                aria-label={`close tab “${tab.title}”`}
-                title={`close tab “${tab.title}”`}
+                aria-label={t('tabs.close', { title: tab.title })}
+                title={t('tabs.close', { title: tab.title })}
             >
                 <LineIcon name="close" />
             </button>
@@ -180,17 +183,18 @@ function PhoneMenu({
     memoryOnly,
     slotRef,
 }: Props) {
+    const { t } = useI18n();
     const current = tabs.find((tab) => tab.active);
     return (
-        <CompactPopover label="More" ellipsis actionList>
+        <CompactPopover label={t('sidebar.more')} ellipsis actionList>
             {(close) => (
                 <>
                     <div className="i-pair">
                         <CompactChoice disabled={!work?.canUndo} onClick={() => work?.undo()}>
-                            Undo
+                            {t('toolbar.undo')}
                         </CompactChoice>
                         <CompactChoice disabled={!work?.canRedo} onClick={() => work?.redo()}>
-                            Redo
+                            {t('toolbar.redo')}
                         </CompactChoice>
                     </div>
                     <div className="i-view">
@@ -201,9 +205,9 @@ function PhoneMenu({
                         disabled={!work?.saveState}
                         onClick={() => close(work?.openHistory)}
                     >
-                        Version history
+                        {t('history.title')}
                     </CompactChoice>
-                    <CompactChoice onClick={() => close(onNew)}>New work</CompactChoice>
+                    <CompactChoice onClick={() => close(onNew)}>{t('sidebar.newWork')}</CompactChoice>
                     <CompactChoice
                         onClick={() => {
                             // the file picker only opens during the tap itself
@@ -211,20 +215,18 @@ function PhoneMenu({
                             close();
                         }}
                     >
-                        Import a file
+                        {t('sidebar.importFileButton')}
                     </CompactChoice>
                     <CompactChoice disabled={!work} onClick={() => close(onDownload)}>
-                        Download work file
+                        {t('sidebar.downloadWorkFile')}
                     </CompactChoice>
                     {current && (
                         <CompactChoice onClick={() => close(current.close)}>
-                            Close this work
+                            {t('titleBar.closeThisWork')}
                         </CompactChoice>
                     )}
-                    <CompactChoice onClick={() => close(openHelp)}>Help</CompactChoice>
-                    {memoryOnly && (
-                        <p>Browser storage is unavailable. Download your work to keep it.</p>
-                    )}
+                    <CompactChoice onClick={() => close(openHelp)}>{t('toolbar.help')}</CompactChoice>
+                    {memoryOnly && <p>{t('titleBar.memoryStoragePhone')}</p>}
                 </>
             )}
         </CompactPopover>
@@ -232,6 +234,7 @@ function PhoneMenu({
 }
 
 function MemoryStorageWarning({ error }: { error?: Error }) {
+    const { t } = useI18n();
     const button = useRef<HTMLButtonElement>(null);
     const [popoverOpen, setPopoverOpen] = useState(false);
 
@@ -242,7 +245,7 @@ function MemoryStorageWarning({ error }: { error?: Error }) {
                 ref={button}
                 onClick={() => setPopoverOpen(true)}
             >
-                Storage unavailable
+                {t('memoryStorage.unavailable')}
             </button>
             <DirPopover
                 open={popoverOpen}
@@ -250,15 +253,11 @@ function MemoryStorageWarning({ error }: { error?: Error }) {
                 anchor={button.current}
             >
                 <div className="i-memory-storage-warning-details">
-                    <div className="i-title">IndexedDB Storage could not be initialized</div>
-                    <div className="i-subtitle">
-                        Your open works will disappear when you close this tab.
-                    </div>
-                    <div className="i-error-title">
-                        Storage initialization failed because of the following error:
-                    </div>
+                    <div className="i-title">{t('memoryStorage.initFailed')}</div>
+                    <div className="i-subtitle">{t('memoryStorage.documentsWarning')}</div>
+                    <div className="i-error-title">{t('memoryStorage.errorDescription')}</div>
                     <pre className="i-error">
-                        {error ? error.toString() : '???'}
+                        {error ? error.toString() : t('memoryStorage.unknownError')}
                         {'\n'}
                         {error?.stack}
                     </pre>

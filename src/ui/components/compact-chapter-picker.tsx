@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Document, ModuleId, Part } from '../../document';
+import { lowerLabel, useI18n } from '../../i18n';
 import { TextField } from '../../uikit/text-field';
 import { CompactChoice, CompactPopover, EllipsisIcon } from '../compact-popover';
 import { showAlert } from '../dialogs';
@@ -10,6 +11,7 @@ import { useShell } from '../shell';
 interface PickerProps {
     document: Document;
     label: string;
+    pluralLabel: string;
     selected: Part;
     onSelect(id: string): void;
     onPartChange(id: string): void;
@@ -21,12 +23,19 @@ const partName = (label: string, part: Part, index: number) =>
     label + ' ' + (index + 1) + (part.title ? ': ' + part.title : '');
 
 /** The phone's title bar: the open chapter, where it is in the work, and a way to the others. */
-export function PhoneChapterTitle(props: Omit<PickerProps, 'label'>) {
+export function PhoneChapterTitle(props: Omit<PickerProps, 'label' | 'pluralLabel'>) {
     const { document, selected } = props;
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t, locale } = useI18n();
+    const targetPlugin = useSiteTarget().plugin;
+    const label = targetPlugin?.partLabelKey
+        ? t(targetPlugin.partLabelKey)
+        : targetPlugin?.partLabel ?? t('partsList.partFallback');
+    const pluralLabel = targetPlugin?.partLabelPluralKey
+        ? t(targetPlugin.partLabelPluralKey)
+        : `${label}s`;
     const shell = useShell();
     const position = document.parts.indexOf(selected) + 1;
-    const pickerProps = { ...props, label };
+    const pickerProps = { ...props, label, pluralLabel };
     return (
         <CompactPopover
             label={label}
@@ -34,13 +43,17 @@ export function PhoneChapterTitle(props: Omit<PickerProps, 'label'>) {
             buttonText={selected.title || `${label} ${position}`}
             caption={
                 <>
-                    {label} {position} of {document.parts.length}
+                    {t('compact.partPosition', {
+                        label,
+                        position,
+                        total: document.parts.length,
+                    })}
                     {shell?.saveCaption && <>, {shell.saveCaption}</>}
                 </>
             }
             create={{
-                name: label.toLowerCase(),
-                run: () => void addPart(document, label, props.onSelect),
+                name: lowerLabel(label, locale),
+                run: () => void addPart(document, label, props.onSelect, t),
             }}
         >
             {(close) => <PickerContents {...pickerProps} close={close} />}
@@ -51,6 +64,7 @@ export function PhoneChapterTitle(props: Omit<PickerProps, 'label'>) {
 function PickerContents({
     document,
     label,
+    pluralLabel,
     selected,
     onSelect,
     onPartChange,
@@ -58,6 +72,7 @@ function PickerContents({
     removesContent,
     close,
 }: PickerProps & { close(afterClose?: () => void): void }) {
+    const { t, locale } = useI18n();
     const [actionId, setActionId] = useState<string | null>(null);
     const returningTo = useRef<string | null>(null);
     const backButton = useRef<HTMLButtonElement>(null);
@@ -76,8 +91,13 @@ function PickerContents({
 
     if (actionPart) {
         const index = document.parts.indexOf(actionPart);
+
         return (
-            <div className="i-part-action-items" aria-label={label + ' actions'} role="group">
+            <div
+                className="i-part-action-items"
+                aria-label={t('itemList.actions', { name: label })}
+                role="group"
+            >
                 <button
                     ref={backButton}
                     type="button"
@@ -93,16 +113,21 @@ function PickerContents({
                     >
                         <path d="M16 10H4m5-5-5 5 5 5" />
                     </svg>
-                    Back to {label.toLowerCase()}s
+                    {t('compact.backToParts', {
+                        label: lowerLabel(pluralLabel, locale),
+                    })}
                 </button>
+
                 <h3>{partName(label, actionPart, index)}</h3>
+
                 <label>
-                    <span>{label} title</span>
+                    <span>{t('chapterList.partTitle', { label })}</span>
                     <TextField
                         value={actionPart.title}
                         onChange={(title) => document.updatePart(actionPart.id, { title })}
                     />
                 </label>
+
                 {partActions({
                     document,
                     part: actionPart,
@@ -114,6 +139,7 @@ function PickerContents({
                         if (actionPart.id === selected.id) onPartChange(id);
                     },
                     onOpenModule,
+                    t,
                 }).map((action) => (
                     <CompactChoice
                         key={action.label}
@@ -127,7 +153,7 @@ function PickerContents({
                                     .then(action.run)
                                     .catch((error) =>
                                         showAlert(String(error), {
-                                            title: "Couldn't complete the action",
+                                            title: t('compact.actionError'),
                                         })
                                     );
                             })
@@ -150,6 +176,7 @@ function PickerContents({
                     >
                         {partName(label, part, index)}
                     </CompactChoice>
+
                     <button
                         type="button"
                         ref={(node) => {
@@ -158,10 +185,7 @@ function PickerContents({
                         }}
                         className="compact-choice is-ellipsis"
                         aria-label={
-                            label +
-                            ' ' +
-                            (index + 1) +
-                            ' actions' +
+                            t('itemList.actions', { name: `${label} ${index + 1}` }) +
                             (part.title ? ': ' + part.title : '')
                         }
                         onClick={() => {

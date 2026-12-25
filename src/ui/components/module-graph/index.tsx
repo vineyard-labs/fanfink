@@ -1,4 +1,4 @@
-import { createRef, lazy, PureComponent, Suspense } from 'react';
+import React, { createRef, lazy, PureComponent, Suspense } from 'react';
 import {
     ChangeType,
     Document,
@@ -59,8 +59,12 @@ import 'reactflow/dist/style.css';
 import '../../../uikit/shell.css';
 import './index.css';
 import { showAlert } from '../../dialogs';
+import { lowerLabel, useI18n } from '../../../i18n';
+import { moduleInstanceDescription } from '../../../plugins';
 import { ContextMenu, ContextMenuRequest, MenuEntry, shortcutLabel } from '../action-menu';
 import { Box, clearOffset, connectionBetween, dropTarget, panToShow } from './interactions';
+
+type Translate = ReturnType<typeof useI18n>['t'];
 
 export type EdgeId = string;
 
@@ -73,8 +77,6 @@ const DRAG_THRESHOLD = 3;
 /** What was last copied in a graph, so nodes can be pasted into another open work too. */
 let clipboard: ModuleCopies | null = null;
 
-const ALREADY_GROUPED = 'Some of these nodes are already in a group';
-
 type Point = { x: number; y: number };
 
 type Naming =
@@ -83,22 +85,36 @@ type Naming =
     | { kind: 'rename-module'; id: ModuleId; title: string }
     | { kind: 'input'; source: ModuleId; target: ModuleId };
 
-function namingText(naming: Naming | null) {
+function namingText(naming: Naming | null, t: Translate) {
     switch (naming?.kind) {
         case 'rename':
-            return { label: 'Group name', initial: naming.title, submitLabel: 'Rename' };
+            return {
+                label: t('moduleGraph.naming.groupName'),
+                initial: naming.title,
+                submitLabel: t('worksList.renameSubmit'),
+            };
         case 'rename-module':
-            return { label: 'Node name', initial: naming.title, submitLabel: 'Rename' };
+            return {
+                label: t('moduleGraph.naming.nodeName'),
+                initial: naming.title,
+                submitLabel: t('worksList.renameSubmit'),
+            };
         case 'input':
-            return { label: 'Side input name', submitLabel: 'Connect' };
+            return {
+                label: t('moduleGraph.naming.sideInputName'),
+                submitLabel: t('moduleGraph.naming.connect'),
+            };
         default:
-            return { label: 'Group name', submitLabel: 'Group' };
+            return {
+                label: t('moduleGraph.naming.groupName'),
+                submitLabel: t('moduleGraph.naming.group'),
+            };
     }
 }
 
 const ReactFlow = lazy(() => import('./reactflow'));
 
-export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
+export class ModuleGraphView extends PureComponent<ModuleGraph.Props> {
     state = {
         draggingNode: false,
         addingModule: false,
@@ -561,18 +577,15 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
 
     /** What a group card's menu does. */
     groupActions(groupId: string, title: string, members: ModuleId[]): GroupActions {
-        const { document } = this.props;
+        const { document, t } = this.props;
         const file = () => document.groupFile(groupId)!;
         return {
             rename: () => this.setState({ naming: { kind: 'rename', groupId, title } }),
             save: () => {
                 saveLibraryGroup(file());
-                showAlert(
-                    `“${title}” is in My groups now. Find it in “Add node” → Groups and templates.`,
-                    {
-                        title: 'Saved',
-                    }
-                );
+                showAlert(t('moduleGraph.group.savedMessage', { title }), {
+                    title: t('moduleGraph.group.savedTitle'),
+                });
             },
             export: () => downloadGroupFile(file()),
             duplicate: () => this.duplicate([groupNodeId(groupId)]),
@@ -693,18 +706,20 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
 
     /** What can be done with one module; also the menu of its row in the list. */
     moduleActions(id: ModuleId): MenuEntry[] {
-        const { document, examined, onExamine } = this.props;
+        const { document, examined, onExamine, t } = this.props;
         const module = document.findModule(id);
         if (!module) return [];
         const examining = examined === id;
         return [
             {
-                label: examining ? 'Stop examining output' : 'Examine output',
+                label: examining
+                    ? t('moduleGraph.action.stopExamining')
+                    : t('moduleGraph.action.examineOutput'),
                 run: () => onExamine(examining ? null : id),
             },
             '-',
             {
-                label: 'Rename…',
+                label: t('moduleGraph.naming.rename'),
                 run: () =>
                     this.setState({
                         naming: {
@@ -719,21 +734,28 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
     }
 
     private editActions(nodeIds: string[]): MenuEntry[] {
-        const count = nodeIds.length > 1 ? ` ${nodeIds.length} nodes` : '';
+        const { t } = this.props;
+        const many = nodeIds.length > 1;
         return [
             {
-                label: 'Duplicate' + count,
+                label: many
+                    ? t('moduleGraph.action.duplicateNodes', { count: nodeIds.length })
+                    : t('moduleGraph.group.duplicate'),
                 shortcut: shortcutLabel('D'),
                 run: () => this.duplicate(nodeIds),
             },
             {
-                label: 'Copy' + count,
+                label: many
+                    ? t('moduleGraph.action.copyNodes', { count: nodeIds.length })
+                    : t('moduleGraph.action.copy'),
                 shortcut: shortcutLabel('C'),
                 run: () => this.copy(nodeIds),
             },
             '-',
             {
-                label: 'Remove' + count,
+                label: many
+                    ? t('moduleGraph.action.removeNodes', { count: nodeIds.length })
+                    : t('inlineChapter.remove'),
                 shortcut: 'Del',
                 danger: true,
                 run: () => this.remove(nodeIds),
@@ -742,18 +764,18 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
     }
 
     private nodeMenu(nodeIds: string[]): Omit<ContextMenuRequest, 'at'> {
-        const { document } = this.props;
+        const { document, t } = this.props;
         const [id] = nodeIds;
         if (nodeIds.length > 1) {
             const canGroup = document.canGroup(this.modulesOf(nodeIds));
             return {
-                label: `${nodeIds.length} nodes`,
+                label: t('moduleGraph.selectedNodesLabel', { count: nodeIds.length }),
                 actions: [
                     {
-                        label: `Group ${nodeIds.length} nodes…`,
+                        label: t('moduleGraph.action.groupNodes', { count: nodeIds.length }),
                         shortcut: shortcutLabel('G'),
                         disabled: !canGroup,
-                        title: canGroup ? undefined : ALREADY_GROUPED,
+                        title: canGroup ? undefined : t('moduleGraph.group.alreadyGrouped'),
                         run: () => this.group(nodeIds),
                     },
                     ...this.editActions(nodeIds),
@@ -765,22 +787,24 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
             const actions = this.groupActions(group.id, group.title, group.moduleIds);
             const count = group.moduleIds.length;
             return {
-                label: `${group.title} actions`,
+                label: t('modulePicker.groupOptions', { title: group.title }),
                 actions: [
                     {
-                        label: this.isExpanded(id) ? 'Collapse' : 'Expand',
+                        label: this.isExpanded(id)
+                            ? t('moduleGraph.action.collapse')
+                            : t('moduleGraph.action.expand'),
                         run: () => this.toggleGroup(group.id),
                     },
                     '-',
-                    ...groupMenuEntries(actions),
+                    ...groupMenuEntries(actions, t),
                     {
-                        label: 'Copy',
+                        label: t('moduleGraph.action.copy'),
                         shortcut: shortcutLabel('C'),
                         run: () => this.copy([id]),
                     },
                     '-',
                     {
-                        label: `Remove group and its ${count} nodes`,
+                        label: t('moduleGraph.action.removeGroupAndNodes', { count }),
                         shortcut: 'Del',
                         danger: true,
                         run: () => this.remove([id]),
@@ -790,35 +814,42 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
         }
         const [examine, ...rest] = this.moduleActions(id);
         return {
-            label: 'Node actions',
+            label: t('moduleGraph.nodeActions'),
             actions: [
                 examine,
-                { label: 'Open editor', run: () => this.props.onOpenModule(id) },
+                {
+                    label: t('moduleGraph.action.openEditor'),
+                    run: () => this.props.onOpenModule(id),
+                },
                 ...rest,
             ],
         };
     }
 
     private canvasMenu([x, y]: [number, number]): Omit<ContextMenuRequest, 'at'> {
+        const { t } = this.props;
         return {
-            label: 'Graph actions',
+            label: t('moduleGraph.graphActions'),
             actions: [
-                { label: 'Add node here…', run: () => this.openPickerAt(x, y) },
                 {
-                    label: 'Paste',
+                    label: t('moduleGraph.action.addNodeHere'),
+                    run: () => this.openPickerAt(x, y),
+                },
+                {
+                    label: t('moduleGraph.action.paste'),
                     shortcut: shortcutLabel('V'),
                     disabled: !clipboard,
                     run: () => this.paste([x, y]),
                 },
                 '-',
                 {
-                    label: 'Select all',
+                    label: t('moduleGraph.action.selectAll'),
                     shortcut: shortcutLabel('A'),
                     disabled: !this.props.document.modules.length,
                     run: () => this.selectAll(),
                 },
-                { label: 'Auto layout', run: this.runAutoLayout },
-                { label: 'Fit to view', run: this.fitGraph },
+                { label: t('moduleGraph.autoLayout'), run: this.runAutoLayout },
+                { label: t('moduleGraph.action.fitToView'), run: this.fitGraph },
             ],
         };
     }
@@ -848,10 +879,10 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
         this.setState({ selected: [] });
         this.select(id);
         this.openMenu(event, {
-            label: 'Connection actions',
+            label: this.props.t('moduleGraph.connectionActions'),
             actions: [
                 {
-                    label: 'Remove connection',
+                    label: this.props.t('moduleGraph.action.removeConnection'),
                     shortcut: 'Del',
                     danger: true,
                     run: () => this.removeConnections([id]),
@@ -1007,8 +1038,8 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
 
     /** Removes connections by edge id. One undo step. */
     removeConnections(edgeIds: EdgeId[]) {
-        const { document } = this.props;
-        const edges = getConnections(document, new Set(), null).filter((edge) =>
+        const { document, t } = this.props;
+        const edges = getConnections(document, new Set(), null, null, t).filter((edge) =>
             edgeIds.includes(edge.id)
         );
         if (!edges.length) return;
@@ -1053,7 +1084,7 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
     };
 
     render() {
-        const { document, selected, render, examined, part = document.parts[0] } = this.props;
+        const { document, selected, render, examined, part = document.parts[0], t } = this.props;
         const fed = feeding(document, part);
         // With one part, or a work not wired up yet, there is nothing to tell apart.
         const dims =
@@ -1061,7 +1092,7 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
         const dimmed = (ids: readonly ModuleId[]) =>
             dims && !ids.some((id) => fed.has(id)) ? 'is-dimmed' : '';
         const hidden = collapsedStyles(document);
-        const groups = groupCards(document, hidden, this.state.expandedGroups);
+        const groups = groupCards(document, hidden, this.state.expandedGroups, t);
         const { cards, collapsedInto } = groups;
         const layout = layoutNodes(document, groups);
         const nodes: any[] = [];
@@ -1276,7 +1307,8 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
             document,
             selectedModules,
             selected,
-            dims ? fed : null
+            dims ? fed : null,
+            t
         ).flatMap((edge) => {
             if (hidden.has(edge.target)) return [];
             if (hidden.has(edge.source)) {
@@ -1298,7 +1330,7 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
         return (
             <div
                 className={className}
-                aria-label="Module Graph"
+                aria-label={t('moduleGraph.ariaLabel')}
                 ref={this.containerNode}
                 tabIndex={-1}
                 onKeyDown={this.onKeyDown}
@@ -1311,73 +1343,86 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
                     this.pointer = null;
                 }}
             >
-                <div className="i-bar pane-header" role="group" aria-label="Graph tools">
+                <div
+                    className="i-bar pane-header"
+                    role="group"
+                    aria-label={t('moduleGraph.toolsAriaLabel')}
+                >
                     {/* The tools swap in place, so selecting never moves the graph. */}
                     {count > 1 ? (
                         <>
                             <span className="i-count" role="status">
-                                {count} selected
+                                {t('moduleGraph.selectedCount', { count })}
                             </span>
                             <button
                                 ref={this.groupButton}
                                 disabled={!canGroup}
                                 title={
                                     canGroup
-                                        ? 'Collapse these nodes into one, keeping their layout'
-                                        : ALREADY_GROUPED
+                                        ? t('moduleGraph.group.collapseTooltip')
+                                        : t('moduleGraph.group.alreadyGrouped')
                                 }
                                 onClick={() => this.group(selection)}
                             >
-                                Group
+                                {t('moduleGraph.naming.group')}
                             </button>
-                            <button onClick={() => this.duplicate(selection)}>Duplicate</button>
-                            <button onClick={() => this.remove(selection)}>Remove</button>
+                            <button onClick={() => this.duplicate(selection)}>
+                                {t('moduleGraph.group.duplicate')}
+                            </button>
+                            <button onClick={() => this.remove(selection)}>
+                                {t('inlineChapter.remove')}
+                            </button>
                         </>
                     ) : (
                         <>
-                            <h2 className="i-heading">Graph</h2>
+                            <h2 className="i-heading">{t('eo3.pane.graph')}</h2>
                             {dims && <LitLabel index={document.parts.indexOf(part)} />}
                             <span className="i-spacer" />
                             <button
                                 ref={this.addModuleButton}
-                                title="Add a node here"
+                                title={t('moduleGraph.addNodeTitle')}
                                 onClick={() => {
                                     this.graphPosForNextAdd = this.getNewCenteredNodePos();
                                     this.setState({ addingModule: true, modulePickerAnchor: null });
                                 }}
                             >
-                                <LineIcon name="plus" /> Add node
+                                <LineIcon name="plus" /> {t('moduleGraph.addNode')}
                             </button>
-                            <button onClick={this.runAutoLayout}>Auto layout</button>
+                            <button onClick={this.runAutoLayout}>
+                                {t('moduleGraph.autoLayout')}
+                            </button>
                         </>
                     )}
                     <div className="i-zoom">
                         <button
-                            aria-label="Zoom out"
-                            title="Zoom out"
+                            aria-label={t('moduleGraph.controls.zoomOut')}
+                            title={t('moduleGraph.controls.zoomOut')}
                             onClick={() => this.reactFlow?.zoomOut({ duration: 150 })}
                         >
                             −
                         </button>
                         <button
                             ref={this.zoomLabel}
-                            aria-label="Zoom to 100%"
-                            title="Zoom to 100%"
+                            aria-label={t('moduleGraph.controls.zoom100')}
+                            title={t('moduleGraph.controls.zoom100')}
                             onClick={() => this.reactFlow?.zoomTo(1, { duration: 150 })}
                         />
                         <button
-                            aria-label="Zoom in"
-                            title="Zoom in"
+                            aria-label={t('moduleGraph.controls.zoomIn')}
+                            title={t('moduleGraph.controls.zoomIn')}
                             onClick={() => this.reactFlow?.zoomIn({ duration: 150 })}
                         >
                             +
                         </button>
-                        <button title="Show the whole graph" onClick={this.fitGraph}>
-                            Fit
+                        <button
+                            title={t('moduleGraph.controls.fitViewTitle')}
+                            onClick={this.fitGraph}
+                        >
+                            {t('moduleGraph.controls.fit')}
                         </button>
                     </div>
                 </div>
-                <Suspense fallback={<div>Loading…</div>}>
+                <Suspense fallback={<div>{t('moduleGraph.loading')}</div>}>
                     <ReactFlow
                         fitView
                         // Low enough for Fit to show a long work whole.
@@ -1417,7 +1462,7 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
                 <NamePopover
                     open={!!this.state.naming}
                     anchor={this.state.naming?.kind === 'group' ? this.groupButton.current : null}
-                    {...namingText(this.state.naming)}
+                    {...namingText(this.state.naming, t)}
                     onSubmit={this.onNamed}
                     onClose={() => this.setState({ naming: null })}
                 />
@@ -1439,12 +1484,22 @@ export class ModuleGraph extends PureComponent<ModuleGraph.Props> {
     }
 }
 
-namespace ModuleGraph {
+export type ModuleGraph = ModuleGraphView;
+
+export const ModuleGraph = React.forwardRef<ModuleGraphView, Omit<ModuleGraph.Props, 't'>>(
+    function ModuleGraph(props, ref) {
+        const { t } = useI18n();
+        return <ModuleGraphView {...props} t={t} ref={ref} />;
+    }
+);
+
+export namespace ModuleGraph {
     export interface Props {
         document: Document;
         selected: ModuleId | EdgeId | null;
         render: RenderState;
         onSelect: (m: ModuleId | EdgeId | null) => void;
+        t: Translate;
         /** The module whose output the preview shows instead of the finished page. */
         examined: ModuleId | null;
         onExamine: (id: ModuleId | null) => void;
@@ -1458,10 +1513,17 @@ namespace ModuleGraph {
 }
 
 function LitLabel({ index }: { index: number }) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t, locale } = useI18n();
+    const target = useSiteTarget();
+    const label = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('moduleList.partLabel');
     return (
         <span className="shell-tag">
-            Lit: feeds {label.toLowerCase()} {index + 1}
+            {t('moduleGraph.litFeedsPart', {
+                label: lowerLabel(label, locale),
+                number: index + 1,
+            })}
         </span>
     );
 }
@@ -1472,7 +1534,8 @@ function getConnections(
     selectedModules: ReadonlySet<ModuleId>,
     selected: EdgeId | null,
     /** What feeds the open part, when other connections are to be dimmed. */
-    fed: ReadonlySet<ModuleId> | null = null
+    fed: ReadonlySet<ModuleId> | null = null,
+    t: Translate
 ) {
     const lit = (source: ModuleId, target: ModuleId) =>
         !fed ? '' : fed.has(source) && fed.has(target) ? ' is-lit' : ' is-dimmed';
@@ -1482,13 +1545,19 @@ function getConnections(
     document.parts.forEach((part, i) => {
         modDescriptions.set(
             part.outputId,
-            document.parts.length > 1 ? `part ${i + 1} output` : 'output'
+            document.parts.length > 1
+                ? t('moduleGraph.connection.partOutput', { index: i + 1 })
+                : t('moduleGraph.connection.output')
         );
     });
 
     let modIndex = 1;
     for (const mod of document.modules) {
-        modDescriptions.set(mod.id, modIndex + ' ' + mod.plugin.description(mod.data));
+        const description =
+            moduleInstanceDescription(mod.plugin.id, mod.data, t) ??
+            mod.plugin.description(mod.data);
+
+        modDescriptions.set(mod.id, modIndex + ' ' + description);
         modIndex++;
     }
 
@@ -1508,8 +1577,10 @@ function getConnections(
                     'i-connection' + (highlighted ? ' is-highlighted' : '') + lit(mod.id, target),
                 selected: selected === edgeId,
                 ariaLabel:
-                    `Send ${ownDesc} to ${modDescriptions.get(target)} input` +
-                    (selected === edgeId ? ', selected' : ''),
+                    t('moduleGraph.connection.send', {
+                        source: ownDesc ?? '',
+                        target: modDescriptions.get(target) ?? '',
+                    }) + (selected === edgeId ? t('moduleGraph.connection.selectedSuffix') : ''),
             });
         }
 
@@ -1530,9 +1601,12 @@ function getConnections(
                     selected: selected === edgeId,
                     data: { name },
                     ariaLabel:
-                        `Provide ${ownDesc} to ${modDescriptions.get(
-                            target
-                        )} named input “${name}”` + (selected === edgeId ? ', selected' : ''),
+                        t('moduleGraph.connection.namedInput', {
+                            source: ownDesc ?? '',
+                            target: modDescriptions.get(target) ?? '',
+                            name,
+                        }) +
+                        (selected === edgeId ? t('moduleGraph.connection.selectedSuffix') : ''),
                 });
             }
         }

@@ -2,6 +2,8 @@ import { ReactNode, useState } from 'react';
 import { DirPopover } from '../../../uikit/dir-popover';
 import Checkbox from '../../../uikit/checkbox';
 import type { SiteTargetExportAction } from '../../../targets/types';
+import { lowerLabel, useI18n } from '../../../i18n';
+import { translatePlural, type Translate } from '../../../i18n/messages';
 import { ActionMenu } from '../action-menu';
 import { LineIcon } from '../icons';
 import { CopyToClipboardButton } from './copy-to-clipboard-button';
@@ -20,23 +22,29 @@ function Standing({ kind, children }: { kind: 'ok' | 'warn' | 'mute'; children: 
     );
 }
 
-function partStanding(part: PostPart) {
-    if (part.changed) return <Standing kind="warn">Edited since you last posted</Standing>;
-    if (part.posted) return <Standing kind="ok">Posted {part.posted.at}</Standing>;
-    if (part.copiedUnmarked) return <Standing kind="warn">Copied, not marked as posted</Standing>;
-    return <Standing kind="mute">Not posted</Standing>;
+function partStanding(part: PostPart, t: Translate) {
+    if (part.changed) return <Standing kind="warn">{t('postPanel.part.edited')}</Standing>;
+    if (part.posted)
+        return (
+            <Standing kind="ok">
+                {t('chapterList.status.postedAt', { date: part.posted.at })}
+            </Standing>
+        );
+    if (part.copiedUnmarked)
+        return <Standing kind="warn">{t('postPanel.part.copiedUnmarked')}</Standing>;
+    return <Standing kind="mute">{t('postPanel.part.notPosted')}</Standing>;
 }
 
-function skinStanding(skin: PostSkin) {
+function skinStanding(skin: PostSkin, t: Translate) {
     switch (skin.state) {
         case 'none':
-            return <Standing kind="mute">Not needed: this work has no styles</Standing>;
+            return <Standing kind="mute">{t('postPanel.skin.none')}</Standing>;
         case 'new':
-            return <Standing kind="mute">Not posted</Standing>;
+            return <Standing kind="mute">{t('postPanel.part.notPosted')}</Standing>;
         case 'same':
-            return <Standing kind="ok">Same as when you last posted</Standing>;
+            return <Standing kind="ok">{t('postPanel.skin.same')}</Standing>;
         case 'changed':
-            return <Standing kind="warn">Changed since you last posted</Standing>;
+            return <Standing kind="warn">{t('postPanel.skin.changed')}</Standing>;
     }
 }
 
@@ -59,44 +67,45 @@ export function PostPanel({
     /** On a phone, which has no status bar for the size and problems. */
     compact?: boolean;
 }) {
+    const { t, locale } = useI18n();
     const { plugin, part, parts, skin, failed } = data;
     const site = plugin.shortTitle ?? plugin.title;
-    const label = plugin.partLabel;
-    const lower = label.toLowerCase();
+    const label = plugin.partLabelKey ? t(plugin.partLabelKey) : plugin.partLabel;
+    const pluralLabel = plugin.partLabelPluralKey ? t(plugin.partLabelPluralKey) : label + 's';
+    const lower = lowerLabel(label, locale);
     const partActions = plugin.exportActions.filter(
         (action) => plugin.outputs.find((o) => o.id === action.outputId)?.scope === 'part'
     );
     const skinOutput = plugin.outputs.find((o) => o.scope === 'work');
+    const skinLabel = skinOutput?.labelKey ? t(skinOutput.labelKey) : skinOutput?.label;
     const skinAction = plugin.exportActions.find((a) => a.outputId === skinOutput?.id);
     const others = parts.filter((p) => p.id !== part.id);
     const note = plugin.postNote?.(part.output.get(plugin.outputs[0].id) ?? '');
     const partName = `${label} ${part.index + 1}`;
+    const wordsLabel = translatePlural(t, 'history.wordsCount', data.words, locale, {
+        count: data.words.toLocaleString(locale),
+    });
 
     return (
         <div className="post-panel">
             {failed ? (
-                <p className="i-lead is-warn">
-                    This {lower} can’t be posted until the problem in the preview is fixed.
-                </p>
+                <p className="i-lead is-warn">{t('postPanel.lead.failed', { label: lower })}</p>
             ) : outOfDate ? (
-                <p className="i-lead is-warn">
-                    Out of date: these copy your work as it was before your latest changes. Update
-                    the preview first.
-                </p>
+                <p className="i-lead is-warn">{t('postPanel.lead.outOfDate')}</p>
             ) : (
                 <p className="i-lead">
                     {skin && skin.state !== 'none'
-                        ? `Paste these into ${site} in order.`
-                        : `Paste this into ${site}.`}
+                        ? t('postPanel.lead.pasteInOrder', { site })
+                        : t('postPanel.lead.paste', { site })}
                 </p>
             )}
 
             {skin && skinOutput && skinAction && (
-                <section aria-label={skinOutput.label}>
+                <section aria-label={skinLabel}>
                     <div className="i-row">
                         <div className="i-what">
-                            <h3>{skinOutput.label}</h3>
-                            {skinStanding(skin)}
+                            <h3>{skinLabel}</h3>
+                            {skinStanding(skin, t)}
                         </div>
                         {skin.state !== 'none' && (
                             <CopyToClipboardButton
@@ -120,7 +129,7 @@ export function PostPanel({
                             {partName}
                             {part.title && `: ${part.title}`}
                         </h3>
-                        {partStanding(part)}
+                        {partStanding(part, t)}
                     </div>
                     {partActions.map((action) => (
                         <CopyToClipboardButton
@@ -137,8 +146,7 @@ export function PostPanel({
                 </div>
                 {compact && (
                     <p className="i-detail">
-                        {data.words.toLocaleString()} {data.words === 1 ? 'word' : 'words'},{' '}
-                        {formatSize(data.size, data.maxSize)}
+                        {wordsLabel}, {formatSize(data.size, data.maxSize)}
                     </p>
                 )}
                 <SplitPrompt data={data} partName={partName} siteName={site} />
@@ -148,7 +156,7 @@ export function PostPanel({
                         className="i-link"
                         onClick={() => data.unmarkPosted(part.id)}
                     >
-                        Unmark as posted
+                        {t('postPanel.unmarkPosted')}
                     </button>
                 ) : (
                     <>
@@ -160,14 +168,14 @@ export function PostPanel({
                         >
                             <LineIcon name="check" />
                             {compact
-                                ? `Mark ${lower} ${part.index + 1} as posted`
-                                : 'Mark as posted'}
+                                ? t('postPanel.markPartPosted', {
+                                      label: lower,
+                                      number: part.index + 1,
+                                  })
+                                : t('postPanel.markPosted')}
                         </button>
                         {part.copiedUnmarked && (
-                            <p className="i-detail">
-                                Mark it once it’s up, so fanf.ink can tell you when it changes and
-                                keep the styles it uses.
-                            </p>
+                            <p className="i-detail">{t('postPanel.copiedReminder')}</p>
                         )}
                         {part.posted && (
                             <button
@@ -175,14 +183,14 @@ export function PostPanel({
                                 className="i-link"
                                 onClick={() => data.unmarkPosted(part.id)}
                             >
-                                It isn’t posted
+                                {t('postPanel.notPostedLink')}
                             </button>
                         )}
                     </>
                 )}
                 {compact && data.issues.length > 0 && (
                     <details className="i-issues">
-                        <summary>{issueCount(data.issues.length)}</summary>
+                        <summary>{issueCount(data.issues.length, t, locale)}</summary>
                         <IssueList issues={data.issues} plugin={plugin} />
                     </details>
                 )}
@@ -190,8 +198,16 @@ export function PostPanel({
             </section>
 
             {others.length > 0 && (
-                <section aria-label={`Other ${lower}s`}>
-                    <h3>Other {lower}s</h3>
+                <section
+                    aria-label={t('postPanel.otherParts', {
+                        pluralLower: lowerLabel(pluralLabel, locale),
+                    })}
+                >
+                    <h3>
+                        {t('postPanel.otherParts', {
+                            pluralLower: lowerLabel(pluralLabel, locale),
+                        })}
+                    </h3>
                     <ul className="i-others">
                         {others.map((other) => (
                             <OtherPart
@@ -211,11 +227,11 @@ export function PostPanel({
                 <section className="i-download">
                     <button type="button" onClick={() => onDownload()}>
                         <LineIcon name="file" />
-                        Download work file
+                        {t('sidebar.downloadWorkFile')}
                     </button>
                     <ActionMenu
                         portal
-                        label="Download as another format"
+                        label={t('postPanel.downloadOtherFormat')}
                         text=".toml"
                         actions={[
                             { label: 'TOML (.toml)', run: () => onDownload('toml') },
@@ -242,26 +258,44 @@ function OtherPart({
     action: SiteTargetExportAction | undefined;
     onOpen: () => void;
 }) {
+    const { t } = useI18n();
+    const actionLabel = action?.labelKey ? t(action.labelKey) : action?.label;
     return (
         <li>
-            <button type="button" className="i-open" title={`Open ${name}`} onClick={onOpen}>
+            <button
+                type="button"
+                className="i-open"
+                title={t('postPanel.openPart', { name })}
+                onClick={onOpen}
+            >
                 <span className="i-number">{part.index + 1}</span>
                 <span className="i-title">{part.title || name}</span>
             </button>
             {part.copiedUnmarked ? (
                 <button type="button" className="i-link" onClick={() => data.markPosted(part.id)}>
-                    Mark as posted
+                    {t('postPanel.markPosted')}
                 </button>
             ) : (
                 <Standing kind={part.changed ? 'warn' : part.posted ? 'ok' : 'mute'}>
-                    {part.changed ? 'Edited' : part.posted ? 'Posted' : 'Not posted'}
+                    {part.changed
+                        ? t('postPanel.standing.edited')
+                        : part.posted
+                        ? t('postPanel.standing.posted')
+                        : t('postPanel.part.notPosted')}
                 </Standing>
             )}
             {action && data.canCopyOthers && (
                 <CopyToClipboardButton
                     className="icon-button"
                     iconOnly
-                    action={{ ...action, label: `${action.label} of ${name.toLowerCase()}` }}
+                    action={{
+                        ...action,
+                        labelKey: undefined,
+                        label: t('postPanel.copyOfPart', {
+                            action: actionLabel ?? '',
+                            name: name.toLowerCase(),
+                        }),
+                    }}
                     exportOutput={part.output}
                     disabled={data.failed}
                     onCopied={(outputId) => data.onCopied(part.id, outputId)}
@@ -281,6 +315,7 @@ function SplitPrompt({
     partName: string;
     siteName: string;
 }) {
+    const { t } = useI18n();
     const [problem, setProblem] = useState<string | null>(null);
     if (!data.maxSize || !isNearLimit(data.size, data.maxSize)) return null;
 
@@ -288,14 +323,14 @@ function SplitPrompt({
     return (
         <div className="i-split">
             <p className="i-detail is-warn">
-                {partName} is {percent}% of {siteName}’s size limit.
+                {t('postPanel.split.nearLimit', { partName, percent, siteName })}
             </p>
             <button
                 type="button"
                 className="shell-button is-small"
                 onClick={() => setProblem(data.split())}
             >
-                Split it in two
+                {t('postPanel.split.button')}
             </button>
             {problem && <p className="i-detail">{problem}</p>}
         </div>
@@ -304,23 +339,35 @@ function SplitPrompt({
 
 /** What changed in the shared stylesheet, and rules that could go. */
 function SkinDetails({ skin }: { skin: PostSkin }) {
+    const { t, locale } = useI18n();
     const [selected, setSelected] = useState<string[]>([]);
     const { diff, unusedStyles, protectedStyles } = skin;
     return (
         <>
             {diff && diff.removed > 0 && (
                 <p className="i-detail is-warn">
-                    {diff.removed === 1 ? '1 style was' : `${diff.removed} styles were`} removed
-                    {diff.added > 0 && ` and ${diff.added} added`}. Check that no posted chapter
-                    still needs them before you copy it.
+                    {diff.added > 0
+                        ? translatePlural(
+                              t,
+                              'postPanel.skin.removedAndAdded',
+                              diff.removed,
+                              locale,
+                              {
+                                  added: diff.added,
+                              }
+                          )
+                        : translatePlural(t, 'postPanel.skin.removedOnly', diff.removed, locale)}
                 </p>
             )}
             {unusedStyles.length > 0 && (
                 <details className="i-rules">
                     <summary>
-                        {unusedStyles.length === 1
-                            ? '1 recorded style no posted chapter uses'
-                            : `${unusedStyles.length} recorded styles no posted chapter uses`}
+                        {translatePlural(
+                            t,
+                            'postPanel.skin.unusedSummary',
+                            unusedStyles.length,
+                            locale
+                        )}
                     </summary>
                     <ul>
                         {unusedStyles.map(({ className, css }) => (
@@ -335,21 +382,21 @@ function SkinDetails({ skin }: { skin: PostSkin }) {
                         className="shell-button is-small"
                         onClick={skin.cleanupUnusedStyles}
                     >
-                        Clean up unused styles
+                        {t('postPanel.skin.cleanupButton')}
                     </button>
                 </details>
             )}
             {protectedStyles.length > 0 && (
                 <details className="i-rules">
                     <summary>
-                        {protectedStyles.length === 1
-                            ? '1 style kept for imported chapters'
-                            : `${protectedStyles.length} styles kept for imported chapters`}
+                        {translatePlural(
+                            t,
+                            'postPanel.skin.protectedSummary',
+                            protectedStyles.length,
+                            locale
+                        )}
                     </summary>
-                    <p>
-                        Chapters you haven’t imported may use these. Select rules to remove them
-                        from the imported skin.
-                    </p>
+                    <p>{t('postPanel.skin.protectedNote')}</p>
                     <ul>
                         {protectedStyles.map(({ className, css }) => (
                             <li key={className}>
@@ -379,7 +426,7 @@ function SkinDetails({ skin }: { skin: PostSkin }) {
                             setSelected([]);
                         }}
                     >
-                        Remove selected styles
+                        {t('postPanel.skin.removeSelected')}
                     </button>
                 </details>
             )}
@@ -389,18 +436,21 @@ function SkinDetails({ skin }: { skin: PostSkin }) {
 
 /** The status bar's part: the open chapter, how long it is, and whether the site accepts it. */
 export function StatusDetails({ data }: { data: PostData }) {
+    const { t, locale } = useI18n();
     const { plugin, part, issues, failed } = data;
     const [button, setButton] = useState<HTMLButtonElement | null>(null);
     const [open, setOpen] = useState(false);
     const site = plugin.shortTitle ?? plugin.title;
+    const label = plugin.partLabelKey ? t(plugin.partLabelKey) : plugin.partLabel;
+    const wordsLabel = translatePlural(t, 'history.wordsCount', data.words, locale, {
+        count: data.words.toLocaleString(locale),
+    });
     return (
         <>
             <span>
-                {plugin.partLabel} {part.index + 1}
+                {label} {part.index + 1}
             </span>
-            <span title="Counted here; the site’s own count can differ slightly">
-                {data.words.toLocaleString()} {data.words === 1 ? 'word' : 'words'}
-            </span>
+            <span title={t('statusBar.wordCountTitle')}>{wordsLabel}</span>
             <span
                 className={
                     data.maxSize && isNearLimit(data.size, data.maxSize) ? 'is-warn' : undefined
@@ -417,19 +467,19 @@ export function StatusDetails({ data }: { data: PostData }) {
                     onClick={() => setOpen(true)}
                 >
                     <LineIcon name="warning" />
-                    {issueCount(issues.length)}
+                    {issueCount(issues.length, t, locale)}
                 </button>
             ) : (
                 <span className="is-ok">
                     <LineIcon name="check" />
-                    {site} accepts everything
+                    {t('statusBar.siteAcceptsEverything', { site })}
                 </span>
             )}
             <DirPopover
                 portal
                 anchor={button}
                 anchorBias="above"
-                label={`What ${site} changes`}
+                label={t('statusBar.whatSiteChanges', { site })}
                 open={open && issues.length > 0}
                 onClose={() => setOpen(false)}
             >

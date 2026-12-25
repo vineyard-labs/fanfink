@@ -5,6 +5,7 @@ import { trackViewport } from './ui/viewport';
 import { DialogHost } from './ui/dialogs';
 import { HelpHost } from './ui/help';
 import { UpdateNotice } from './ui/update-notice';
+import { I18nProvider, preloadInitialLocale } from './i18n';
 import { startOffline } from './offline/client';
 import { startFirstPage, warmUp } from './ui/warm-up';
 
@@ -26,28 +27,35 @@ if (canInit) {
 
     startOffline();
     warmUp();
+    const localeReady = preloadInitialLocale();
     initStorage()
-        .then((storage) => {
+        .then(async (storage) => {
+            await localeReady;
             reactRoot.render(
-                <>
-                    <ApplicationFrame storage={storage} />
-                    <DialogHost />
-                    <HelpHost />
-                    <UpdateNotice />
-                </>
+                <I18nProvider>
+                    <>
+                        <ApplicationFrame storage={storage} />
+                        <DialogHost />
+                        <HelpHost />
+                        <UpdateNotice />
+                    </>
+                </I18nProvider>
             );
         })
-        .catch((err) => {
+        .catch(async (err) => {
             console.error(err);
+            await localeReady;
 
             const storage = new MemoryStorage();
             reactRoot.render(
-                <>
-                    <ApplicationFrame storage={storage} isMemoryStorage storageError={err} />
-                    <DialogHost />
-                    <HelpHost />
-                    <UpdateNotice />
-                </>
+                <I18nProvider>
+                    <>
+                        <ApplicationFrame storage={storage} isMemoryStorage storageError={err} />
+                        <DialogHost />
+                        <HelpHost />
+                        <UpdateNotice />
+                    </>
+                </I18nProvider>
             );
         });
 }

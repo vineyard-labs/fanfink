@@ -1,6 +1,6 @@
 import { createRef, lazy, PureComponent, Suspense } from 'react';
 import { SplitPanel } from './components/split-panel';
-import { ModuleList } from './components/module-list';
+import { ModuleList, type ModuleListHandle } from './components/module-list';
 import { partListing, revealSimpleItem, SimpleEditor } from './components/simple-editor';
 import { setEditorView, type EditorView } from './editor-view';
 import { listed, type ListScope } from './node-reach';
@@ -19,6 +19,7 @@ import type { CssPiece } from '../editor/css-pieces';
 import { renderInputs, sameRenderInputs } from './render-inputs';
 import { SiteTargetProvider } from '../targets/context';
 import './eo3.scss';
+import { useI18n } from '../i18n/context';
 
 interface Eo3State {
     render: RenderState;
@@ -53,7 +54,7 @@ const LazyModuleGraph = lazy(() =>
 
 const compactQuery = window.matchMedia(COMPACT_QUERY);
 
-export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
+class Eo3Inner extends PureComponent<Eo3Inner.Props, Eo3State> {
     state = {
         render: {
             id: '',
@@ -249,7 +250,7 @@ export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
         renderNow: () => this.renderNow(),
     };
 
-    moduleList = createRef<ModuleList>();
+    moduleList = createRef<ModuleListHandle>();
     moduleGraph = createRef<ModuleGraph>();
     leftPanelNode = createRef<HTMLDivElement>();
 
@@ -301,7 +302,7 @@ export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
         return [
             examine,
             {
-                label: 'Show in graph',
+                label: this.props.t('eo3.showInGraph'),
                 run: () =>
                     this.setState({ nodesPane: 'graph' }, () =>
                         this.moduleGraph.current?.showModule(id)
@@ -440,17 +441,24 @@ export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
 
     /** One pane at a time, with a bar at the bottom to work in it or go to another. */
     compactLayout() {
-        const { view } = this.props;
+        const { view, t } = this.props;
         const current: CompactPane =
             view === 'page' ? 'preview' : view === 'split' ? 'edit' : this.state.nodesPane;
         const pane = (id: CompactPane, contents: React.ReactNode) => (
-            <div className={'i-pane' + (current === id ? ' is-active' : '')}>{contents}</div>
+            <div
+                className={'i-pane' + (current === id ? ' is-active' : '')}
+                role="tabpanel"
+                id={`eo3-pane-${id}`}
+            >
+                {contents}
+            </div>
         );
         const go = (label: string, icon: LineIconName, isCurrent: boolean, run: () => void) => (
             <button
                 type="button"
                 className={'page-tool' + (isCurrent ? ' is-active' : '')}
                 aria-current={isCurrent || undefined}
+                title={label}
                 onClick={run}
             >
                 <LineIcon name={icon} />
@@ -465,21 +473,23 @@ export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
                 {pane('preview', this.previewPane())}
                 {view !== 'page' && pane('edit', this.leftPanel())}
                 {view === 'nodes' && pane('graph', this.graphPane())}
-                <nav className="phone-bar" aria-label="Panes">
+                <nav className="phone-bar" aria-label={t('eo3.panes')}>
                     {view === 'nodes' ? (
                         <>
-                            {goToPane('Page', 'page', 'preview')}
-                            {goToPane('Nodes', 'split', 'edit')}
-                            {goToPane('Graph', 'nodes', 'graph')}
+                            {goToPane(t('editor.view.page'), 'page', 'preview')}
+                            {goToPane(t('editor.view.nodes'), 'split', 'edit')}
+                            {goToPane(t('eo3.pane.graph'), 'nodes', 'graph')}
                         </>
                     ) : (
                         <>
                             {view === 'page' ? (
                                 <div className="i-tools" ref={this.setPhoneTools} />
                             ) : (
-                                go('Page', 'page', false, () => setEditorView('page'))
+                                go(t('editor.view.page'), 'page', false, () =>
+                                    setEditorView('page')
+                                )
                             )}
-                            {go('Sections', 'split', view === 'split', () =>
+                            {go(t('simpleEditor.sections'), 'split', view === 'split', () =>
                                 setEditorView('split')
                             )}
                         </>
@@ -546,7 +556,19 @@ export class Eo3 extends PureComponent<Eo3.Props, Eo3State> {
         );
     }
 }
-namespace Eo3 {
+
+namespace Eo3Inner {
+    export interface Props extends Eo3.Props {
+        t: ReturnType<typeof useI18n>['t'];
+    }
+}
+
+export function Eo3(props: Eo3.Props) {
+    const { t } = useI18n();
+    return <Eo3Inner {...props} t={t} />;
+}
+
+export namespace Eo3 {
     export interface Props {
         document: Document;
         initWithoutRender: boolean;

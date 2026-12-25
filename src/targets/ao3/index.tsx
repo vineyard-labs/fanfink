@@ -31,12 +31,20 @@ const plugin: SiteTargetPlugin<RenderConfig> = {
 
     outputs: [
         { id: 'html', label: 'HTML', typeId: 'text/html', scope: 'part' },
-        { id: 'css', label: 'Work Skin', typeId: 'text/css', scope: 'work' },
+        {
+            id: 'css',
+            label: 'Work Skin',
+            labelKey: 'inlineChapter.tool.workSkin',
+            typeId: 'text/css',
+            scope: 'work',
+        },
     ],
 
     previewCssScope: '#workskin',
 
     partLabel: 'Chapter',
+    partLabelKey: 'preview.part.chapter',
+    partLabelPluralKey: 'partsList.chapters',
     partMaxChars: AO3_APPROX_MAX_PAYLOAD_SIZE,
 
     export: exportWork,

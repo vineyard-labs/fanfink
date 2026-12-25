@@ -1,6 +1,7 @@
+import { t } from '../helpers/t';
 import { describe, expect, it, vi } from 'vitest';
 import { Document } from '../../src/document';
-import { ModuleGraph } from '../../src/ui/components/module-graph';
+import { ModuleGraphView } from '../../src/ui/components/module-graph';
 import { addExample } from '../helpers/examples';
 
 vi.mock('../../src/plugins', () => ({
@@ -26,7 +27,8 @@ describe('dragging a collapsed group card', () => {
         const other = await addExample(document, 'Letter');
         const untouched = document.findModule(other.moduleIds[0]);
         const original = instance.moduleIds.map((id) => document.findModule(id)!);
-        const graph = new ModuleGraph({
+        const graph = new ModuleGraphView({
+            t,
             document,
             selected: null,
             render: {} as any,

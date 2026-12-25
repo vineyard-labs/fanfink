@@ -1,5 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useI18n } from '../../i18n';
 import parse from 'html-react-parser';
 import {
     AnyModule,
@@ -85,6 +86,7 @@ export function InlineChapterEditor({
     toolsNode,
     onOpenSections,
 }: InlineChapterEditorProps) {
+    const { t } = useI18n();
     const part = document.findPart(partId ?? '') ?? document.parts[0];
     const linear = document.linear;
 
@@ -160,9 +162,9 @@ export function InlineChapterEditor({
             <div className={'eo3-inline-chapter is-fallback ' + scopedClass}>
                 {liveStyleTag}
                 <div className="eo3-inline-banner" role="note">
-                    <span>This work has custom node wiring, so it’s edited in Nodes.</span>
+                    <span>{t('inlineChapter.customWiringNotice')}</span>
                     <button type="button" onClick={() => setEditorView('nodes')}>
-                        Open Nodes
+                        {t('inlineChapter.openNodes')}
                     </button>
                 </div>
                 <Ao3FallbackHtml source={fallbackHtml} />
@@ -178,7 +180,9 @@ export function InlineChapterEditor({
             document.applyLinearLayout({ parts: { ...layout.parts, ...lists } }, added);
         } catch (error) {
             if (!(error instanceof LinearOrderError)) throw error;
-            showAlert(error.message, { title: 'Can’t put it there' });
+            showAlert(t('simpleEditor.mirroredOrderError'), {
+                title: t('inlineChapter.cantPutItThere'),
+            });
         }
     };
     const setItems = (next: LinearItem[], added?: Added) => applyLayout({ [part.id]: next }, added);
@@ -215,10 +219,10 @@ export function InlineChapterEditor({
         }
     });
     const mirrorChoices = [...elsewhere.values()].map(({ item, parts }) => ({
-        title: itemName(document, item),
-        description: `In Chapter${parts.length > 1 ? 's' : ''} ${parts
-            .map((j) => j + 1)
-            .join(', ')}`,
+        title: itemName(document, item, t),
+        description: t('inlineChapter.inChapter', {
+            chapters: parts.map((j) => j + 1).join(', '),
+        }),
         add: () => setItems([...items, item]),
     }));
 
@@ -254,8 +258,8 @@ export function InlineChapterEditor({
     };
 
     const removeItem = async (indexInItems: number, name: string) => {
-        const yes = await showConfirm(`Remove “${name}” from this chapter?`, {
-            confirmLabel: 'Remove',
+        const yes = await showConfirm(t('inlineChapter.removeConfirm', { name }), {
+            confirmLabel: t('inlineChapter.remove'),
             danger: true,
         });
         if (yes) setItems(items.filter((_, i) => i !== indexInItems));
@@ -329,32 +333,32 @@ export function InlineChapterEditor({
     };
 
     const tools = (
-        <div className="page-tools" role="toolbar" aria-label="Chapter editing tools">
+        <div className="page-tools" role="toolbar" aria-label={t('inlineChapter.chapterEditingTools')}>
             <button
                 type="button"
                 className="page-tool is-accent"
                 title={
                     hasRichEditor
-                        ? 'CSS pieces and styles'
-                        : 'Add a text section to apply CSS pieces and styles'
+                        ? t('inlineChapter.styles')
+                        : t('inlineChapter.stylesDisabled')
                 }
-                aria-label="Styles and CSS pieces"
+                aria-label={t('inlineChapter.stylesAndCssPieces')}
                 disabled={!hasRichEditor}
                 onMouseDown={preventFocusSteal}
                 onClick={(e) => getActiveEditor()?.openStyles(e.currentTarget)}
             >
                 <LineIcon name="spark" />
-                <span>Styles</span>
+                <span>{t('inlineChapter.tool.styles')}</span>
             </button>
             <button
                 type="button"
                 className="page-tool"
                 title={
                     hasRichEditor
-                        ? 'Text formatting, links, ruby and chapter break'
-                        : 'Add a text section to format text'
+                        ? t('inlineChapter.format')
+                        : t('inlineChapter.formatDisabled')
                 }
-                aria-label="Format text"
+                aria-label={t('inlineChapter.textFormattingToolbar')}
                 disabled={!hasRichEditor}
                 onMouseDown={preventFocusSteal}
                 onClick={(e) => getActiveEditor()?.openFormat(e.currentTarget)}
@@ -362,7 +366,7 @@ export function InlineChapterEditor({
                 <b className="i-letters" aria-hidden="true">
                     Aa
                 </b>
-                <span>Format</span>
+                <span>{t('inlineChapter.tool.format')}</span>
             </button>
             <AddMenu
                 onAdd={addItem}
@@ -371,11 +375,11 @@ export function InlineChapterEditor({
                 buttonLabel={
                     <>
                         <LineIcon name="plus" />
-                        <span>Insert</span>
+                        <span>{t('inlineChapter.tool.insert')}</span>
                     </>
                 }
-                buttonTitle="Insert text, a block or a module"
-                ariaLabel="Insert text, block, or module"
+                buttonTitle={t('inlineChapter.insert')}
+                ariaLabel={t('inlineChapter.insert')}
                 anchorBias="above"
                 compact
             />
@@ -383,13 +387,13 @@ export function InlineChapterEditor({
                 ref={stylesBtnRef}
                 type="button"
                 className={'page-tool' + (stylesOpen ? ' is-active' : '')}
-                title="Edit the Work Skin’s CSS"
-                aria-label="Edit Work Skin CSS"
+                title={t('inlineChapter.editWorkCss')}
+                aria-label={t('inlineChapter.editWorkCss')}
                 aria-expanded={stylesOpen}
                 onClick={() => setStylesOpen((v) => !v)}
             >
                 <LineIcon name="css" />
-                <span>Work Skin</span>
+                <span>{t('inlineChapter.tool.workSkin')}</span>
             </button>
 
             <DirPopover
@@ -402,11 +406,11 @@ export function InlineChapterEditor({
                 {stylesOpen ? (
                     <div className="eo3-styles-quick-popover">
                         <header className="eo3-popover-head">
-                            <h4>Work Skin CSS</h4>
+                            <h4>{t('inlineChapter.workCss')}</h4>
                             <button
                                 type="button"
                                 className="eo3-popover-close"
-                                aria-label="Close CSS editor"
+                                aria-label={t('inlineChapter.closeCssEditor')}
                                 onClick={() => setStylesOpen(false)}
                             >
                                 ×
@@ -418,7 +422,7 @@ export function InlineChapterEditor({
                                     <div className="eo3-css-card" key={mod.id}>
                                         <div className="eo3-css-card-title">
                                             {mod.title ||
-                                                moduleDescription(document, mod, 'Chapter')}
+                                                moduleDescription(document, mod, 'Chapter', t)}
                                         </div>
                                         <ModuleEditor
                                             document={document}
@@ -429,9 +433,9 @@ export function InlineChapterEditor({
                                 ))
                             ) : (
                                 <div className="eo3-css-empty">
-                                    <p>No Work Skin CSS yet.</p>
+                                    <p>{t('inlineChapter.noWorkCss')}</p>
                                     <button type="button" onClick={addWorkStyles}>
-                                        + Add Work Skin stylesheet
+                                        {t('inlineChapter.addWorkStylesheet')}
                                     </button>
                                 </div>
                             )}
@@ -450,12 +454,10 @@ export function InlineChapterEditor({
                 {liveStyleTag}
                 <div className="eo3-inline-body">
                     <div className="eo3-inline-banner" role="note">
-                        <span>
-                            This chapter includes an effect, so it’s edited in its sections.
-                        </span>
+                        <span>{t('inlineChapter.effectChapterNotice')}</span>
                         {onOpenSections ? (
                             <button type="button" onClick={onOpenSections}>
-                                Open Sections
+                                {t('inlineChapter.openSections')}
                             </button>
                         ) : null}
                     </div>
@@ -478,8 +480,6 @@ export function InlineChapterEditor({
             {liveStyleTag}
             <div className="eo3-inline-body">
                 {isEmptyChapter ? (
-                    // Match the eventual module's segment and editor keys so creating the
-                    // first block does not drop the cursor or dismiss the phone keyboard.
                     <div key={getDraftKey(part.id)} className="eo3-inline-segment is-rich is-draft">
                         <RichEditor
                             key={getDraftKey(part.id)}
@@ -488,14 +488,14 @@ export function InlineChapterEditor({
                             value=""
                             onChange={commitDraftModule}
                             onFocus={() => setActiveEditorId(getDraftKey(part.id))}
-                            placeholder="Start writing here."
+                            placeholder={t('inlineChapter.startWriting')}
                         />
                     </div>
                 ) : (
                     visibleEntries.map(({ item, index }, visibleIndex) => {
                         const canMoveUp = visibleIndex > 0;
                         const canMoveDown = visibleIndex < visibleEntries.length - 1;
-                        const name = itemName(document, item);
+                        const name = itemName(document, item, t);
 
                         if (item.kind === 'module') {
                             const mod = document.findModule(item.moduleId);
@@ -513,13 +513,13 @@ export function InlineChapterEditor({
                                         {visibleEntries.length > 1 ? (
                                             <div
                                                 className="eo3-segment-controls"
-                                                aria-label={`${name} controls`}
+                                                aria-label={t('inlineChapter.segmentControls', { name })}
                                             >
                                                 <span className="eo3-seg-label">{name}</span>
                                                 <button
                                                     type="button"
-                                                    title="Move up"
-                                                    aria-label={`Move ${name} up`}
+                                                    title={t('inlineChapter.moveUp')}
+                                                    aria-label={t('inlineChapter.moveItemUp', { name })}
                                                     disabled={!canMoveUp}
                                                     onClick={() => moveItem(index, -1)}
                                                 >
@@ -527,8 +527,8 @@ export function InlineChapterEditor({
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    title="Move down"
-                                                    aria-label={`Move ${name} down`}
+                                                    title={t('inlineChapter.moveDown')}
+                                                    aria-label={t('inlineChapter.moveItemDown', { name })}
                                                     disabled={!canMoveDown}
                                                     onClick={() => moveItem(index, 1)}
                                                 >
@@ -536,8 +536,8 @@ export function InlineChapterEditor({
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    title="Remove"
-                                                    aria-label={`Remove ${name}`}
+                                                    title={t('inlineChapter.remove')}
+                                                    aria-label={t('inlineChapter.removeItem', { name })}
                                                     onClick={() => removeItem(index, name)}
                                                 >
                                                     ×
@@ -560,8 +560,8 @@ export function InlineChapterEditor({
                                             onFocus={() => setActiveEditorId(mod.id)}
                                             placeholder={
                                                 visibleEntries.length === 1
-                                                    ? 'Start writing here.'
-                                                    : 'Write here…'
+                                                    ? t('inlineChapter.startWriting')
+                                                    : t('inlineChapter.writeHere')
                                             }
                                         />
                                     </div>

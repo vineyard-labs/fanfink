@@ -23,6 +23,8 @@ import { TextField } from '../../uikit/text-field';
 import { EyeIcon, LineIcon } from './icons';
 import { ActionMenu, ContextMenu, ContextMenuRequest, MenuEntry } from './action-menu';
 import { useSiteTarget } from '../../targets/context';
+import { useI18n } from '../../i18n';
+import { moduleInstanceDescription } from '../../plugins';
 import { Select } from '../../uikit/select';
 import { Segmented } from '../../uikit/segmented';
 import { DirPopover } from '../../uikit/dir-popover';
@@ -75,10 +77,22 @@ interface ListItemState {
     offsetHeight: number;
 }
 
-const SCOPES: { value: ListScope; label: string; title: string }[] = [
-    { value: 'selected', label: 'Selected', title: 'Only the selected nodes' },
-    { value: 'scoped', label: 'Scoped', title: 'Only the nodes that feed the open part' },
-    { value: 'full', label: 'Full', title: 'Every node in the work' },
+const SCOPE_DEFS: { value: ListScope; labelKey: string; titleKey: string }[] = [
+    {
+        value: 'selected',
+        labelKey: 'moduleList.scope.selected',
+        titleKey: 'moduleList.scope.selectedTitle',
+    },
+    {
+        value: 'scoped',
+        labelKey: 'moduleList.scope.scoped',
+        titleKey: 'moduleList.scope.scopedTitle',
+    },
+    {
+        value: 'full',
+        labelKey: 'moduleList.scope.full',
+        titleKey: 'moduleList.scope.fullTitle',
+    },
 ];
 
 const EMPTY_NAMED_KEYS = new Set<string>();
@@ -90,7 +104,40 @@ function setsEqual(a: Set<string>, b: Set<string>): boolean {
     return true;
 }
 
-export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState> {
+export interface ModuleListProps {
+    document: Document;
+    selected: ModuleId | null;
+    onSelect: (m: ModuleId | null) => void;
+    /** Everything selected in the graph, when that's more than `selected`. */
+    graphSelection?: ModuleId[];
+    /** The open part, which "Scoped" and the header refer to; the first one by default. */
+    part?: Part;
+    /** Opens another part, from the header. */
+    onSelectPart?: (partId: string) => void;
+    scope?: ListScope;
+    onScopeChange?: (scope: ListScope) => void;
+    userData?: Map<ModuleId, UserData>;
+    /** The module whose output the preview shows instead of the finished page. */
+    examined?: ModuleId | null;
+    onExamine?: (id: ModuleId | null) => void;
+    /** What a row's menu offers; without it rows have no menu. */
+    rowActions?: (id: ModuleId) => MenuEntry[];
+}
+
+export type ModuleListHandle = ModuleListInner;
+
+export const ModuleList = React.forwardRef<ModuleListInner, ModuleListProps>(function ModuleList(
+    props,
+    ref
+) {
+    const { t } = useI18n();
+    return <ModuleListInner {...props} t={t} ref={ref} />;
+});
+
+class ModuleListInner extends PureComponent<
+    ModuleListProps & { t: ReturnType<typeof useI18n>['t'] },
+    ModuleListState
+> {
     state = {
         selection: NONE_SELECTION,
         focusedMove: null,
@@ -183,7 +230,7 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
         this.layoutItems();
     }
 
-    componentDidUpdate(prevProps: ModuleList.Props) {
+    componentDidUpdate(prevProps: ModuleListProps) {
         if (this.props.document !== prevProps.document) {
             prevProps.document.removeEventListener('change', this.onDocumentChange);
             this.props.document.addEventListener('change', this.onDocumentChange);
@@ -222,15 +269,17 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
         this.props.onSelect(id);
     };
 
-    handleChange = (m: AnyModule) => {
-        this.props.document.insertModule(m);
+    handleChange = (module: AnyModule) => {
+        this.props.document.insertModule(module);
     };
 
     /** Right-click on a row's header. */
     handleMenu = (id: ModuleId, at: [number, number]) => {
-        const { rowActions } = this.props;
+        const { rowActions, t } = this.props;
         if (!rowActions) return;
-        this.setState({ menu: { at, label: 'Node actions', actions: rowActions(id) } });
+        this.setState({
+            menu: { at, label: t('moduleGraph.nodeActions'), actions: rowActions(id) },
+        });
     };
 
     handleStopExamining = () => {
@@ -434,8 +483,7 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
             }
         }
 
-        // Precompute named input keys for every module in one O(M) pass and preserve Set
-        // identity when unchanged so untouched ModuleItems skip re-rendering.
+        // Collects named inputs by target module in a single pass.
         const namedKeysByTarget = new Map<ModuleId, Set<string>>();
         for (const mod of document.modules) {
             for (const [targetId, names] of mod.namedSends) {
@@ -447,25 +495,37 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
                 for (const name of names) set.add(name);
             }
         }
+
         const getNamedInputKeys = (id: ModuleId): Set<string> => {
             const next = namedKeysByTarget.get(id);
             if (!next || !next.size) {
                 this.namedInputKeyCache.delete(id);
                 return EMPTY_NAMED_KEYS;
             }
-            const prev = this.namedInputKeyCache.get(id);
-            if (prev && setsEqual(prev, next)) return prev;
+
+            const previous = this.namedInputKeyCache.get(id);
+            if (previous && setsEqual(previous, next)) return previous;
+
             this.namedInputKeyCache.set(id, next);
             return next;
         };
 
-        // Changes only when module/part labels, order, or topology change — not on text edits.
+        // The key changes when module or part names, order, or structure change.
         const targetsKey =
             document.modules
-                .map((m) => `${m.id}\0${m.title}\0${m.plugin.id}\0${m.plugin.description(m.data)}`)
+                .map(
+                    (module) =>
+                        String(module.id) +
+                        '\0' +
+                        String(module.title) +
+                        '\0' +
+                        module.plugin.id +
+                        '\0' +
+                        module.plugin.description(module.data)
+                )
                 .join('\x01') +
             '\x02' +
-            document.parts.map((p) => `${p.id}\0${p.title}`).join('\x01') +
+            document.parts.map((part) => String(part.id) + '\0' + String(part.title)).join('\x01') +
             '\x02' +
             document.sharedStylesReach().length;
 
@@ -479,7 +539,10 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
         const reach = partReach(document);
 
         return (
-            <section className="module-list-container" aria-label="Modules">
+            <section
+                className="module-list-container"
+                aria-label={this.props.t('moduleList.ariaLabel')}
+            >
                 <ListHeader
                     part={part}
                     document={document}
@@ -503,6 +566,7 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
                         const offsetTop = itemState.offsetTop;
                         const offsetLoc = itemState.position.value - offsetTop;
                         const translateY = Math.abs(offsetLoc) > 0.5 ? offsetLoc : 0;
+
                         return (
                             <ModuleItem
                                 key={module.id}
@@ -534,6 +598,7 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
                                 rowActions={this.props.rowActions}
                                 onMenu={this.handleMenu}
                                 userData={this.props.userData?.get(module.id)}
+                                t={this.props.t}
                             />
                         );
                     })}
@@ -541,10 +606,10 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
                 {!shown.length && (
                     <p className="i-empty">
                         {!moduleCount
-                            ? 'No nodes yet. Add one with +.'
+                            ? this.props.t('moduleList.empty.none')
                             : scope === 'selected'
-                            ? 'Select a node in the graph to edit it here.'
-                            : 'Nothing feeds this yet. Full shows every node in the work.'}
+                            ? this.props.t('moduleList.empty.selected')
+                            : this.props.t('moduleList.empty.scoped')}
                     </p>
                 )}
                 <ContextMenu
@@ -572,28 +637,6 @@ export class ModuleList extends PureComponent<ModuleList.Props, ModuleListState>
     };
 }
 
-namespace ModuleList {
-    export interface Props {
-        document: Document;
-        selected: ModuleId | null;
-        onSelect: (m: ModuleId | null) => void;
-        /** Everything selected in the graph, when that's more than `selected`. */
-        graphSelection?: ModuleId[];
-        /** The open part, which "Scoped" and the header refer to; the first one by default. */
-        part?: Part;
-        /** Opens another part, from the header. */
-        onSelectPart?: (partId: string) => void;
-        scope?: ListScope;
-        onScopeChange?: (scope: ListScope) => void;
-        userData?: Map<ModuleId, UserData>;
-        /** The module whose output the preview shows instead of the finished page. */
-        examined?: ModuleId | null;
-        onExamine?: (id: ModuleId | null) => void;
-        /** What a row's menu offers; without it rows have no menu. */
-        rowActions?: (id: ModuleId) => MenuEntry[];
-    }
-}
-
 function ListHeader({
     document,
     part,
@@ -613,19 +656,25 @@ function ListHeader({
     onAdd: (m: AnyModule) => void;
     onAddGroup: (file: GroupFile) => Promise<void>;
 }) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t } = useI18n();
+    const nameParts = usePartNames();
     const total = document.modules.length;
-    const partName = partList([document.parts.indexOf(part)], document.parts.length, label);
+    const partName = nameParts([document.parts.indexOf(part)], document.parts.length) ?? '';
     const summary =
         scope === 'full'
-            ? 'Whole work, in render order'
+            ? t('moduleList.summary.full')
             : scope === 'scoped'
-            ? `${shown} of ${total}, feeding ${partName}`
-            : `${shown} of ${total}`;
+            ? t('moduleList.summary.scoped', { shown, total, partName })
+            : t('moduleList.summary.selected', { shown, total });
+    const scopes = SCOPE_DEFS.map((s) => ({
+        value: s.value,
+        label: t(s.labelKey),
+        title: t(s.titleKey),
+    }));
 
     return (
         <header className="pane-header">
-            <h2 className="i-heading">Nodes</h2>
+            <h2 className="i-heading">{t('editor.view.nodes')}</h2>
             {onSelectPart && (
                 <PartPicker document={document} selected={part} onSelectPart={onSelectPart} />
             )}
@@ -636,9 +685,9 @@ function ListHeader({
             {onScopeChange && (
                 <Segmented
                     small
-                    label="Nodes to list"
+                    label={t('moduleList.scope.ariaLabel')}
                     value={scope}
-                    options={SCOPES}
+                    options={scopes}
                     onChange={onScopeChange}
                 />
             )}
@@ -654,6 +703,7 @@ function AddModule({
     onAdd: (m: AnyModule) => void;
     onAddGroup: (file: GroupFile) => Promise<void>;
 }) {
+    const { t } = useI18n();
     const [open, setOpen] = useState(false);
     const button = useRef<HTMLButtonElement>(null);
 
@@ -664,8 +714,8 @@ function AddModule({
                 type="button"
                 className="icon-button"
                 onClick={() => setOpen(true)}
-                aria-label="Add node"
-                title="Add node"
+                aria-label={t('moduleList.add')}
+                title={t('moduleList.add')}
             >
                 <LineIcon name="plus" />
             </button>
@@ -732,21 +782,21 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
     };
 
     onEditorChange = (data: JsonValue) => {
-        const mod = this.props.module.shallowClone();
-        mod.data = data;
-        this.props.onChange(mod);
+        const module = this.props.module.shallowClone();
+        module.data = data;
+        this.props.onChange(module);
     };
 
     onSendsChange = (sends: ModuleId[]) => {
-        const newModule = this.props.module.shallowClone();
-        newModule.sends = sends;
-        this.props.onChange(newModule);
+        const module = this.props.module.shallowClone();
+        module.sends = sends;
+        this.props.onChange(module);
     };
 
     onNamedSendsChange = (namedSends: NamedSends) => {
-        const newModule = this.props.module.shallowClone();
-        newModule.namedSends = namedSends;
-        this.props.onChange(newModule);
+        const module = this.props.module.shallowClone();
+        module.namedSends = namedSends;
+        this.props.onChange(module);
     };
 
     render() {
@@ -772,6 +822,7 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
             onStopExamining,
             rowActions,
             userData,
+            t,
         } = this.props;
         const Editor = module.plugin.component as React.FunctionComponent<
             ModulePluginProps<JsonValue>
@@ -785,7 +836,7 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
         if (!isOpen || isDraggingAny) className += ' is-collapsed';
         if (isOpen) this.wasOpen = true;
 
-        const transform = translateY ? `translateY(${translateY}px)` : '';
+        const transform = translateY ? 'translateY(' + translateY + 'px)' : '';
 
         return (
             <div
@@ -803,7 +854,7 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
                     className="i-header"
                     ref={this.header}
                     role="group"
-                    aria-label="header"
+                    aria-label={t('moduleList.header')}
                     onContextMenu={this.onHeaderContextMenu}
                 >
                     <button
@@ -824,8 +875,8 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
                         <button
                             type="button"
                             className="i-examined"
-                            aria-label="Stop examining this node's output"
-                            title="The preview shows this node’s output. Click to stop."
+                            aria-label={t('moduleList.stopExamining')}
+                            title={t('moduleList.stopExaminingTitle')}
                             onClick={onStopExamining}
                         >
                             <EyeIcon />
@@ -838,14 +889,12 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
                         <button
                             className="i-drag-button"
                             ref={this.moveButton}
-                            aria-label="move this module"
+                            aria-label={t('moduleList.move')}
                             role="slider"
                             aria-valuemin={1}
                             aria-valuenow={index + 1}
                             aria-valuemax={moduleCount}
-                            aria-valuetext={`${index + 1}${
-                                [null, 'st', 'nd', 'rd'][(index + 1) % 10] || 'th'
-                            }`}
+                            aria-valuetext={t('moduleList.position', { position: index + 1 })}
                             onFocus={() => onMove(module, 'focus', null)}
                             onBlur={() => onMove(module, 'blur', null)}
                             onKeyDown={this.onMoveKeyDown}
@@ -870,7 +919,7 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
                         {rowActions && (
                             <ActionMenu
                                 portal
-                                label={`Node ${index + 1} actions`}
+                                label={t('moduleList.nodeActions', { index: index + 1 })}
                                 actions={() => rowActions(module.id)}
                             />
                         )}
@@ -889,7 +938,11 @@ class ModuleItem extends PureComponent<ModuleItem.Props> {
                                 userData={userData || EMPTY_USER_DATA}
                             />
                         </div>
-                        <div className="i-footer" role="group" aria-label="Connections">
+                        <div
+                            className="i-footer"
+                            role="group"
+                            aria-label={t('moduleList.connections')}
+                        >
                             <ModuleSends
                                 document={document}
                                 sends={module.sends}
@@ -940,18 +993,34 @@ namespace ModuleItem {
         rowActions?: (id: ModuleId) => MenuEntry[];
         onMenu: (id: ModuleId, at: [number, number]) => void;
         userData?: UserData;
+        t: ReturnType<typeof useI18n>['t'];
     }
 }
 
 function ModuleTitle({ document, module }: { document: Document; module: AnyModule }) {
-    const partLabel = useSiteTarget().plugin?.partLabel ?? 'Part';
-    const description = moduleDescription(document, module, partLabel);
+    const { t } = useI18n();
+    const target = useSiteTarget();
+    const partLabel = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('moduleList.partLabel');
+    const description =
+        moduleInstanceDescription(module.plugin.id, module.data, t) ??
+        moduleDescription(document, module, partLabel, t);
     return (
         <>
             <span className="i-display-title">{module.title || description}</span>
             {module.title && <span className="shell-tag i-description">{description}</span>}
         </>
     );
+}
+
+/** Names parts, by index, in the open site's words: "chapters 2 and 4". */
+function usePartNames(): (indices: readonly number[], total: number) => string | null {
+    const { t, locale } = useI18n();
+    const { plugin } = useSiteTarget();
+    const key = plugin?.partLabelKey;
+    const label = key ? t(key) : plugin?.partLabel ?? t('moduleList.partLabel');
+    return (indices, total) => partList(indices, total, { label, key }, t, locale);
 }
 
 /** Where a folded row's output goes: "to chapter 2", "to 5 Phone", or a list of several. */
@@ -964,29 +1033,45 @@ function SendsSummary({
     module: AnyModule;
     onGoTo: (id: ModuleId) => void;
 }) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t } = useI18n();
+    const target = useSiteTarget();
+    const label = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('moduleList.partLabel');
+    const nameParts = usePartNames();
     const button = useRef<HTMLButtonElement>(null);
     const [open, setOpen] = useState(false);
     const titleOf = (id: ModuleId) => {
-        const target = document.findModule(id)!;
-        return target.title || moduleDescription(document, target, label);
+        const mod = document.findModule(id)!;
+        return (
+            mod.title ||
+            moduleInstanceDescription(mod.plugin.id, mod.data, t) ||
+            moduleDescription(document, mod, label, t)
+        );
     };
     const { nodes, parts } = destinations(document, module.id, titleOf);
-    const partNames = partList(parts, document.parts.length, label);
+    const partNames = nameParts(parts, document.parts.length);
 
     if (!nodes.length) {
         return (
             <span className={'shell-tag i-sends-to' + (partNames ? '' : ' is-none')}>
-                {partNames ? `to ${partNames}` : 'not connected'}
+                {partNames
+                    ? t('moduleList.sendsTo.to', { target: partNames })
+                    : t('moduleList.sendsTo.none')}
             </span>
         );
     }
     const name = ({ index, title }: Destination) => `${index! + 1} ${title}`;
+    const nodeSummary =
+        nodes.length === 1
+            ? t('moduleList.sendsTo.oneNode')
+            : t('moduleList.sendsTo.manyNodes', { count: nodes.length });
     const summary =
         nodes.length === 1 && !partNames
             ? name(nodes[0])
-            : (nodes.length === 1 ? '1 node' : `${nodes.length} nodes`) +
-              (partNames ? ` and ${partNames}` : '');
+            : partNames
+            ? t('moduleList.sendsTo.nodesAndParts', { nodes: nodeSummary, parts: partNames })
+            : nodeSummary;
     const listsNodes = nodes.length > 1 || !!partNames;
     return (
         <>
@@ -994,18 +1079,20 @@ function SendsSummary({
                 ref={button}
                 type="button"
                 className={'shell-tag i-sends-to' + (listsNodes ? ' has-list' : '')}
-                title={listsNodes ? undefined : `Go to ${name(nodes[0])}`}
+                title={
+                    listsNodes ? undefined : t('moduleList.sendsTo.goTo', { name: name(nodes[0]) })
+                }
                 aria-haspopup={listsNodes ? 'dialog' : undefined}
                 aria-expanded={listsNodes ? open : undefined}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => (listsNodes ? setOpen(true) : onGoTo(nodes[0].id))}
             >
-                to {summary}
+                {t('moduleList.sendsTo.to', { target: summary })}
             </button>
             {listsNodes && (
                 <DirPopover
                     portal
-                    label="Sends to"
+                    label={t('moduleList.sendsTo.label')}
                     shade={false}
                     anchor={button.current}
                     anchorBias="below"
@@ -1026,13 +1113,19 @@ function SendsSummary({
                                     <span className="i-name">{node.title}</span>
                                     {node.as.some((as) => as) && (
                                         <span className="shell-tag">
-                                            as {node.as.filter((as) => as).join(', ')}
+                                            {t('moduleList.sendsTo.as', {
+                                                names: node.as.filter((as) => as).join(', '),
+                                            })}
                                         </span>
                                     )}
                                 </button>
                             </li>
                         ))}
-                        {partNames && <li className="i-parts">and {partNames}</li>}
+                        {partNames && (
+                            <li className="i-parts">
+                                {t('moduleList.sendsTo.andParts', { parts: partNames })}
+                            </li>
+                        )}
                     </ul>
                 </DirPopover>
             )}
@@ -1042,22 +1135,30 @@ function SendsSummary({
 
 /** Shown on a node that ends up in several parts, before someone edits it for just one. */
 function SharedNotice({ document, reach }: { document: Document; reach: string }) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t } = useI18n();
+    const nameParts = usePartNames();
     const parts = reach ? reach.split(',').map(Number) : [];
     if (parts.length < 2) return null;
+    const names = nameParts(parts, document.parts.length) ?? '';
     return (
         <p className="i-shared" role="note">
             <LineIcon name="nodes" />
             <span>
-                Used in {partList(parts, document.parts.length, label)}. Edits here change{' '}
-                {parts.length === 2 ? 'both' : 'all of them'}.
+                {parts.length === 2
+                    ? t('moduleList.sharedNotice.both', { parts: names })
+                    : t('moduleList.sharedNotice.all', { parts: names })}
             </span>
         </p>
     );
 }
 
 function ModuleSends({ document, sends, onChange }: ModuleSends.Props) {
-    const partLabel = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t } = useI18n();
+    const target = useSiteTarget();
+    const partLabel = target.plugin?.partLabel ?? t('moduleList.partLabel');
+    const displayPartLabel = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : partLabel;
     const makeModuleSelect = (
         key: string,
         value: ModuleId | null,
@@ -1071,7 +1172,7 @@ function ModuleSends({ document, sends, onChange }: ModuleSends.Props) {
                 value={value || ''}
                 onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
             >
-                <option value="" aria-label="nothing">
+                <option value="" aria-label={t('moduleList.noTarget')}>
                     —
                 </option>
                 {document.modules
@@ -1079,7 +1180,7 @@ function ModuleSends({ document, sends, onChange }: ModuleSends.Props) {
                         if (!mod.plugin.acceptsInputs) return null;
 
                         const label = `${i + 1}. ${
-                            mod.title || moduleDescription(document, mod, partLabel)
+                            mod.title || moduleDescription(document, mod, partLabel, t)
                         }`;
                         return (
                             <option key={i} value={mod.id}>
@@ -1091,8 +1192,8 @@ function ModuleSends({ document, sends, onChange }: ModuleSends.Props) {
                 {document.parts.map((part, i) => (
                     <option key={part.id} value={part.outputId}>
                         {document.parts.length > 1
-                            ? `${partLabel} ${i + 1}${part.title ? `: ${part.title}` : ''}`
-                            : 'output'}
+                            ? `${displayPartLabel} ${i + 1}${part.title ? `: ${part.title}` : ''}`
+                            : t('moduleList.output')}
                     </option>
                 ))}
             </Select>
@@ -1101,7 +1202,7 @@ function ModuleSends({ document, sends, onChange }: ModuleSends.Props) {
 
     return (
         <div className="i-sends">
-            <div className="i-label">Send to</div>
+            <div className="i-label">{t('moduleList.sendTo')}</div>
             <ul className="i-list">
                 {sends.map((target, i) => (
                     <li key={i} className="i-send-target">
@@ -1134,7 +1235,8 @@ namespace ModuleSends {
 }
 
 function ModuleNamedSends({ document, namedSends, onChange }: ModuleNamedSends.Props) {
-    const partLabel = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t } = useI18n();
+    const partLabel = useSiteTarget().plugin?.partLabel ?? t('moduleList.partLabel');
     const makeModuleSelect = (
         key: string,
         value: ModuleId | null,
@@ -1148,7 +1250,7 @@ function ModuleNamedSends({ document, namedSends, onChange }: ModuleNamedSends.P
                 value={value || ''}
                 onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
             >
-                <option value="" aria-label="nothing">
+                <option value="" aria-label={t('moduleList.noTarget')}>
                     —
                 </option>
                 {document.modules
@@ -1156,7 +1258,7 @@ function ModuleNamedSends({ document, namedSends, onChange }: ModuleNamedSends.P
                         if (!mod.plugin.acceptsNamedInputs) return null;
 
                         const label = `${i + 1}. ${
-                            mod.title || moduleDescription(document, mod, partLabel)
+                            mod.title || moduleDescription(document, mod, partLabel, t)
                         }`;
                         return (
                             <option key={i} value={mod.id}>
@@ -1172,7 +1274,7 @@ function ModuleNamedSends({ document, namedSends, onChange }: ModuleNamedSends.P
     // FIXME: this is super hacky and bad
     return (
         <div className={'i-sends is-named-sends' + (namedSends.size ? ' has-sends' : '')}>
-            <div className="i-label">Provide to</div>
+            <div className="i-label">{t('moduleList.provideTo')}</div>
             <ul className="i-list">
                 {[...namedSends.keys()].map((target, i) => (
                     <li key={i} className="i-send-target">
@@ -1184,8 +1286,8 @@ function ModuleNamedSends({ document, namedSends, onChange }: ModuleNamedSends.P
                             }
                             newSends.delete(target);
                             onChange(newSends);
-                        })}
-                        {' as '}
+                        })}{' '}
+                        {t('moduleList.as')}{' '}
                         <TextField
                             narrow
                             value={[...namedSends.get(target)!][0]}

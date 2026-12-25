@@ -1,4 +1,7 @@
 import type { Document, Part } from '../../document';
+import { lowerLabel, useI18n } from '../../i18n';
+import type { Locale } from '../../i18n';
+import type { Translate } from '../../i18n/messages';
 import { useSiteTarget } from '../../targets/context';
 import { useCompact } from '../shell';
 import { ActionMenu, ContextMenu, MenuEntry } from './action-menu';
@@ -19,7 +22,9 @@ const partName = (label: string, part: Part, index: number) =>
 /** The work's parts to go to, and a way to add one. */
 function partChoices(
     { document, selected, onSelectPart }: Props,
-    label: string
+    label: string,
+    t: Translate,
+    locale: Locale
 ): readonly MenuEntry[] {
     return [
         ...document.parts.map((part, index) => ({
@@ -29,8 +34,8 @@ function partChoices(
         })),
         '-',
         {
-            label: `Add ${label.toLowerCase()}`,
-            run: () => void addPart(document, label, onSelectPart),
+            label: t('chapterList.addPart', { label: lowerLabel(label, locale) }),
+            run: () => void addPart(document, label, onSelectPart, t),
         },
     ];
 }
@@ -40,7 +45,11 @@ function partChoices(
  * need the sidebar. Phones have the same in their title bar.
  */
 export function PartPicker(props: Props) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t, locale } = useI18n();
+    const target = useSiteTarget();
+    const label = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('partsList.partFallback');
     const compact = useCompact();
     if (compact) return null;
     const { document, selected } = props;
@@ -49,14 +58,17 @@ export function PartPicker(props: Props) {
         <ActionMenu
             portal
             className="part-picker"
-            label={`Go to another ${label.toLowerCase()} (now ${name})`}
+            label={t('partPicker.goToAnotherNow', {
+                label: lowerLabel(label, locale),
+                name,
+            })}
             text={
                 <>
                     <span className="i-name">{name}</span>
                     <LineIcon name="down" />
                 </>
             }
-            actions={() => partChoices(props, label)}
+            actions={() => partChoices(props, label, t, locale)}
         />
     );
 }
@@ -67,14 +79,18 @@ export function PartMenu({
     onClose,
     ...props
 }: Props & { anchor: HTMLElement | null; onClose: () => void }) {
-    const label = useSiteTarget().plugin?.partLabel ?? 'Part';
+    const { t, locale } = useI18n();
+    const target = useSiteTarget();
+    const label = target.plugin?.partLabelKey
+        ? t(target.plugin.partLabelKey)
+        : target.plugin?.partLabel ?? t('partsList.partFallback');
     return (
         <ContextMenu
             request={
                 anchor && {
                     at: anchor,
-                    label: `Go to another ${label.toLowerCase()}`,
-                    actions: partChoices(props, label),
+                    label: t('partPicker.goToAnother', { label: lowerLabel(label, locale) }),
+                    actions: partChoices(props, label, t, locale),
                 }
             }
             onClose={onClose}

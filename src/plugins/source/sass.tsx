@@ -12,6 +12,7 @@ import {
 import { CodeEditor } from '../../ui/components/code-editor';
 import { sass as cmSass } from '@codemirror/lang-sass';
 import { compileString, Importer, ImporterResult, Syntax } from 'sass';
+import { useI18n } from '../../i18n';
 import { Select } from '../../uikit/select';
 
 export class SassModuleData extends PlainTextData {
@@ -61,7 +62,12 @@ function extensionForSyntax(syntax: Syntax): string {
     }
 }
 
-class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isModule?: boolean }> {
+class SassEditor extends PureComponent<
+    ModulePluginProps<SassPluginData> & {
+        isModule?: boolean;
+        t: ReturnType<typeof useI18n>['t'];
+    }
+> {
     memoizedExtensions: any = null;
     modeSelectId = Math.random().toString(36);
 
@@ -77,14 +83,14 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
     }
 
     render() {
-        const { data, onChange, userData } = this.props;
+        const { data, onChange, userData, t } = this.props;
 
         const imports = userData.imports as AvailableImports | undefined;
 
         const footer = (
             <div className="i-footer">
                 <span>
-                    <label htmlFor={this.modeSelectId}>Mode: </label>
+                    <label htmlFor={this.modeSelectId}>{t('sass.mode')}: </label>
                     <Select
                         narrow
                         id={this.modeSelectId}
@@ -95,7 +101,7 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
                         }}
                     >
                         <option value="scss">SCSS</option>
-                        <option value="indented">Indented</option>
+                        <option value="indented">{t('sass.syntax.indented')}</option>
                     </Select>
                 </span>
             </div>
@@ -112,13 +118,10 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
 
                 {!this.props.isModule ? (
                     <details>
-                        <summary>see available imports</summary>
+                        <summary>{t('sass.availableImports')}</summary>
                         {imports?.size ? (
                             <>
-                                <p>
-                                    These can be imported in this module, or in any Sass module sent
-                                    here.
-                                </p>
+                                <p>{t('sass.availableImports.description')}</p>
                                 <ul>
                                     {[...imports].map(([item, type], i) => (
                                         <li key={i}>
@@ -126,7 +129,7 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
                                             {type === ImportType.Value &&
                                             item.match(/^[a-zA-Z_-][\w-_]*$/) ? (
                                                 <p>
-                                                    Use the value: <code>{item}.$value</code>
+                                                    {t('sass.useValue')} <code>{item}.$value</code>
                                                 </p>
                                             ) : null}
                                         </li>
@@ -134,9 +137,9 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
                                 </ul>
                             </>
                         ) : imports ? (
-                            <p>nothing available</p>
+                            <p>{t('sass.nothingAvailable')}</p>
                         ) : (
-                            <p>this module was not rendered, so we don’t know</p>
+                            <p>{t('sass.notRendered')}</p>
                         )}
                     </details>
                 ) : null}
@@ -145,8 +148,13 @@ class SassEditor extends PureComponent<ModulePluginProps<SassPluginData> & { isM
     }
 }
 
+function SassEditorWithI18n(props: ModulePluginProps<SassPluginData> & { isModule?: boolean }) {
+    const { t } = useI18n();
+    return <SassEditor {...props} t={t} />;
+}
+
 function SassModuleEditor(props: ModulePluginProps<SassPluginData>) {
-    return <SassEditor {...props} isModule={true} />;
+    return <SassEditorWithI18n {...props} isModule={true} />;
 }
 
 function sassImporter(namedInputs: NamedInputData, { userData }: EvalOptions): Importer {
@@ -198,7 +206,7 @@ export default {
     id: 'source.sass',
     acceptsInputs: false,
     acceptsNamedInputs: true,
-    component: SassEditor as unknown, // typescript cant figure it out
+    component: SassEditorWithI18n as unknown, // typescript cant figure it out
     initialData(): SassPluginData {
         return { contents: '', syntax: 'scss' };
     },

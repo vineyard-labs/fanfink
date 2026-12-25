@@ -1,5 +1,8 @@
 import { ComponentType, ReactNode } from 'react';
 import { CssSourceOutput, JsonValue, PostedSnapshot } from '../document';
+import type { I18nContextValue } from '../i18n/context';
+
+export type Translate = I18nContextValue['t'];
 
 export type SiteTargetId = string;
 
@@ -25,6 +28,7 @@ export type LiveRenderFn<Config> = (markdown: string, config: Config) => Promise
 export interface SiteTargetIO {
     id: string;
     label: string;
+    labelKey?: string;
     /** The `Data.typeId` of the artifact (e.g. 'text/html', 'text/css'). */
     typeId: string;
     /** 'part': one per part (a chapter's HTML); 'work': one for the whole work (AO3's Work Skin). */
@@ -72,8 +76,11 @@ export type SiteTargetExportOutput = Map<string, string>;
 export interface SiteTargetConfigItem<Config> {
     /** [offLabel, onLabel] shown as a compact summary chip in the config button; null to omit from the summary. */
     short: [string | null, string] | null;
+    shortKeys?: [string | null, string] | null;
     label: string;
+    labelKey?: string;
     description: string;
+    descriptionKey?: string;
     /** Hide this item unless the target's live renderer is currently active. */
     requiresLiveRenderer?: boolean;
     /** Trigger an immediate re-render when this item changes. */
@@ -85,9 +92,10 @@ export interface SiteTargetConfigItem<Config> {
 export interface SiteTargetExportAction {
     id: string;
     label: string;
+    labelKey?: string;
     /** Which entry of the target's `outputs` this action copies. */
     outputId: string;
-    getWarnings?(data: string): string[];
+    getWarnings?(data: string, t: I18nContextValue['t']): string[];
 }
 
 /** Preview settings shared across targets; each target opts into the ones its styles respond to. */
@@ -175,8 +183,16 @@ export interface SiteTargetPlugin<Config extends JsonValue = JsonValue> {
      */
     outputs: SiteTargetIO[];
 
-    /** What a part is called on this site ("Chapter", "Post"). */
+    /** What a part is called on this site ("Chapter", "Post"); retained for internal logic. */
     partLabel: string;
+    /** Translation key for the nominative display label, if needed. */
+    partLabelKey?: string;
+    /** Translation key for the plural display label, if needed. */
+    partLabelPluralKey?: string;
+    /** Translation key for the genitive display label, if needed. */
+    partLabelGenitiveKey?: string;
+    /** Translation key for the accusative display label, if needed. */
+    partLabelAccusativeKey?: string;
 
     /** Approximate size limit of one part's primary output, in characters, if the site has one. */
     partMaxChars?: number;

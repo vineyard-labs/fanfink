@@ -1,34 +1,42 @@
 import { useState } from 'react';
 import { Document } from '../document';
 import { deserialize } from '../storage';
+import { localizeVersionError } from '../storage/versions/localize-error';
+import { useI18n } from '../i18n';
+import type { Translate } from '../i18n/messages';
 import { showAlert } from './dialogs';
 
 type OnLoad = (doc: Document) => void;
 
-async function loadFile(file: File, onLoad: OnLoad) {
+async function loadFile(file: File, onLoad: OnLoad, t?: Translate) {
     let source: string;
     try {
         source = await file.text();
     } catch (err) {
-        throw new Error(`could not read file\n\n${err}`);
+        throw new Error(`${t ? t('load.error.couldNotReadFile') : 'could not read file'}\n\n${err}`);
     }
     try {
         onLoad(deserialize(source));
     } catch (err) {
-        throw new Error(`could not load file\n\n${err}`);
+        const localized = t ? localizeVersionError(err, t) : null;
+        throw new Error(
+            `${t ? t('load.error.couldNotLoadFile') : 'could not load file'}\n\n${localized ?? err}`
+        );
     }
 }
 
 /** Asks for a work file and opens it. */
-export function pickWorkFile(onLoad: OnLoad) {
+export function pickWorkFile(onLoad: OnLoad, t?: Translate) {
     const input = window.document.createElement('input');
     input.type = 'file';
     input.accept = 'application/json,.pchost,.toml';
     input.addEventListener('change', () => {
         const file = input.files![0];
         if (!file) return;
-        loadFile(file, onLoad).catch((err) => {
-            showAlert(String(err), { title: 'Couldn’t load the file' });
+        loadFile(file, onLoad, t).catch((err) => {
+            showAlert(String(err), {
+                title: t ? t('load.error.fileTitle') : 'Couldn’t load the file',
+            });
         });
     });
     input.click();
@@ -44,6 +52,7 @@ export function LoadButton({
     label: string;
     className?: string;
 }) {
+    const { t } = useI18n();
     const [hoveringWithFile, setHoveringWithFile] = useState(false);
 
     const onDrop = async (e: React.DragEvent) => {
@@ -55,7 +64,7 @@ export function LoadButton({
         for (const item of e.dataTransfer!.items) {
             try {
                 if (item.kind === 'file') {
-                    await loadFile(item.getAsFile()!, onLoad);
+                    await loadFile(item.getAsFile()!, onLoad, t);
                 } else if (item.kind === 'string') {
                     const source = await new Promise<string>((resolve) =>
                         item.getAsString(resolve)
@@ -63,7 +72,10 @@ export function LoadButton({
                     try {
                         onLoad(deserialize(source));
                     } catch (err) {
-                        throw new Error(`could not load data\n\n${err}`);
+                        const localized = localizeVersionError(err, t);
+                        throw new Error(
+                            `${t('load.error.couldNotLoadData')}\n\n${localized ?? err}`
+                        );
                     }
                 } else continue;
                 didRead = true;
@@ -72,7 +84,7 @@ export function LoadButton({
                 errors.push(err);
             }
         }
-        if (!didRead) showAlert(errors.join('\n\n'), { title: 'Couldn’t load that' });
+        if (!didRead) showAlert(errors.join('\n\n'), { title: t('load.error.dropTitle') });
     };
 
     return (
@@ -83,7 +95,7 @@ export function LoadButton({
             onDragLeave={() => setHoveringWithFile(false)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
-            onClick={() => pickWorkFile(onLoad)}
+            onClick={() => pickWorkFile(onLoad, t)}
         >
             {label}
         </button>
