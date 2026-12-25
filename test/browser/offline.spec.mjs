@@ -48,7 +48,13 @@ test.beforeEach(async () => {
     const state = { requests: [], cut: false, next: false, fail: null, resumeRemote: null };
     const server = createServer(async (request, response) => {
         const path = new URL(request.url, 'http://localhost').pathname;
-        state.requests.push({ path, dest: request.headers['sec-fetch-dest'] });
+        state.requests.push({
+            path,
+            dest: request.headers['sec-fetch-dest'],
+            // The offline downloader fetches with referrerPolicy 'no-referrer'; the page's own
+            // script, style and font loads carry a Referer.
+            downloader: request.headers['sec-fetch-dest'] === 'empty' && !request.headers.referer,
+        });
         if (state.cut) return response.destroy();
         if (state.fail === path) {
             // A skewed deploy can answer 200 with bytes from the wrong version.
@@ -156,7 +162,11 @@ test('waits for foreground network, resumes a partial download and reopens draft
     state.requests.length = 0;
     await page.getByRole('button', { name: 'Retry download' }).click();
     await expect(status(page)).toContainText('Ready offline');
-    expect(state.requests.some(({ path }) => partial.includes(path))).toBe(false);
+    // Only the downloader must skip cached files: the open page may lazy-load one of them
+    // (a chunk, font or image) while the retry runs, which made this flaky in CI.
+    expect(
+        state.requests.filter(({ path, downloader }) => downloader && partial.includes(path))
+    ).toEqual([]);
     expect(await cacheUrls(page, first.version)).toHaveLength(first.files.length + 1);
     if (process.env.FANF_OFFLINE_CAPTURE)
         await page
