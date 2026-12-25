@@ -115,6 +115,8 @@ test('graph: several nodes move, group and duplicate together, each in one undo 
     await page.keyboard.press('Enter');
     const cards = page.locator('.react-flow__node-groupCard');
     await expect(cards).toHaveCount(1);
+    // The graph takes focus back from the name popover a couple of frames after it closes.
+    await expect(page.locator('.module-graph')).toBeFocused();
     await page.keyboard.press('Control+d');
     await expect(cards).toHaveCount(2);
     await page.keyboard.press('Delete');
